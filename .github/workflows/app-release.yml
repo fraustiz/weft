@@ -563,7 +563,8 @@ jobs:
 
   ios:
     needs: meta
-    runs-on: macos-latest
+    # The same Xcode as the TestFlight build.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
@@ -609,7 +610,9 @@ jobs:
 
   testflight:
     needs: meta
-    runs-on: macos-latest
+    # App Store Connect wants apps built with the iOS 27 SDK (Xcode 27)
+    # from April 2027 (ITMS-90725); macos-latest still has Xcode 26.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       PUBLISH: ${{ needs.meta.outputs.publish }}
