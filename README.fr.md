@@ -87,7 +87,7 @@ iOS (Swift) ──────┼── WSS 443 ── relais ── WSS 443 ┼
 
 Les versions sont publiées sur [GitHub Releases](https://github.com/fraustiz/weft/releases/latest) (pas de magasin d'applications pour l'instant) :
 - sur macOS, téléchargez `Weft-X.Y.Z-mac.dmg`, ouvrez-le et glissez Weft dans Applications. L'app est signée ad hoc et non notariée : ouvrez-la la première fois par clic droit › Ouvrir ;
-- sur Windows, téléchargez `weft-X.Y.Z-windows.exe`. L'exécutable n'est pas encore signé (le projet demande à rejoindre le programme gratuit de signature de code de la SignPath Foundation) et SmartScreen affiche un avertissement au premier lancement ;
+- sur Windows, téléchargez `Weft-X.Y.Z-windows-setup.exe` : il installe Weft pour votre seul compte (sans droits administrateur) dans `%LOCALAPPDATA%\Programs\Weft`, avec une entrée dans le menu Démarrer et un désinstalleur dans Paramètres › Applications. `weft-X.Y.Z-windows.exe` est la même app, sans installateur. L'exécutable n'est pas encore signé (le projet demande à rejoindre le programme gratuit de signature de code de la SignPath Foundation) et SmartScreen affiche un avertissement au premier lancement ;
 - l'APK Android est signée avec la clé de publication du projet.
 
 **[Politique de signature (Code signing policy)](CODE_SIGNING_POLICY.fr.md) :** ce qui est signé et par qui, les rôles de l'équipe, ce que Weft envoie sur le réseau (confidentialité), et comment désinstaller Weft sous Windows, macOS et Android.
@@ -111,7 +111,7 @@ Pour publier une version, poussez un tag `app-vX.Y.Z` :
 git tag app-v1.2.0 && git push origin app-v1.2.0
 ```
 
-[`.github/workflows/app-release.yml`](.github/workflows/app-release.yml) construit les apps en version `X.Y.Z` (numéro de build et `versionCode` : le nombre de commits) et publie la Release GitHub avec `Weft-X.Y.Z-mac.dmg`, `Weft-X.Y.Z-mac.zip` (utilisé par Sparkle pour les mises à jour), `appcast.xml`, `weft-X.Y.Z.apk`, `android-update.json`, `weft-X.Y.Z-windows.exe`, `windows-update.json` et `Weft-X.Y.Z-ios.ipa`. Lancé à la main (Actions › App release › Run workflow), il fait un essai qui construit et signe sans rien publier.
+[`.github/workflows/app-release.yml`](.github/workflows/app-release.yml) construit les apps en version `X.Y.Z` (numéro de build et `versionCode` : le nombre de commits) et publie la Release GitHub avec `Weft-X.Y.Z-mac.dmg`, `Weft-X.Y.Z-mac.zip` (utilisé par Sparkle pour les mises à jour), `appcast.xml`, `weft-X.Y.Z.apk`, `android-update.json`, `weft-X.Y.Z-windows.exe`, `Weft-X.Y.Z-windows-setup.exe`, `windows-update.json` et `Weft-X.Y.Z-ios.ipa`. Lancé à la main (Actions › App release › Run workflow), il fait un essai qui construit et signe sans rien publier.
 
 Secrets du dépôt nécessaires au workflow de publication : `SPARKLE_ED_PRIVATE_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. La signature de code Windows par SignPath reste désactivée tant que la variable de dépôt `SIGNPATH_ORGANIZATION_ID` et le secret `SIGNPATH_API_TOKEN` ne sont pas définis (voir l'en-tête du workflow) ; chaque demande de signature attend alors une approbation manuelle dans SignPath.
 

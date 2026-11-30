@@ -13,7 +13,11 @@ name: App release
 #   weft-X.Y.Z.apk             the Android app, signed with the release key
 #   android-update.json        what the Android app checks:
 #                              releases/latest/download/android-update.json
-#   weft-X.Y.Z-windows.exe     the Windows app
+#   weft-X.Y.Z-windows.exe     the Windows app, the file it updates itself
+#                              with
+#   Weft-X.Y.Z-windows-setup.exe  the same app in a per-user installer
+#                              (windows/installer/weft.iss): what people
+#                              download
 #   windows-update.json        what the Windows app checks:
 #                              releases/latest/download/windows-update.json
 #   Weft-X.Y.Z-ios.ipa         the iOS app, ad hoc signed, for testers to
@@ -493,11 +497,40 @@ jobs:
             '{versionCode: $versionCode, versionName: $versionName, url: $url, sha256: $sha256}' \
             >dist/windows-update.json
           cat dist/windows-update.json
+      # The installer wraps the same executable (signed, when it is): a
+      # per-user setup with a Start menu entry and an uninstaller.
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          # The icon build.rs rendered, for the setup program itself: the
+          # newest, as the build cache keeps older ones.
+          $icon = Get-ChildItem windows/target/release/build -Recurse -Filter weft.ico |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $iconArgs = if ($icon) { @("/DSetupIcon=$($icon.FullName)") } else { @() }
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceExe=$PWD\dist\weft-$env:VERSION-windows.exe" @iconArgs "/O$PWD\dist" windows/installer/weft.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $setup = "dist/Weft-$env:VERSION-windows-setup.exe"
+          if (-not (Test-Path -PathType Leaf $setup)) { Write-Output "::error::no installer at $setup"; exit 1 }
+          Get-Item $setup | Format-List Name, Length
+          # Installs it silently in a scratch folder, then uninstalls it.
+          $dir = Join-Path $env:RUNNER_TEMP 'weft-install-test'
+          Start-Process -Wait $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir"
+          if (-not (Test-Path -PathType Leaf "$dir\Weft.exe")) { Write-Output "::error::the installer did not install Weft.exe"; exit 1 }
+          Start-Process -Wait "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          # The uninstaller hands over to a copy of itself and returns early.
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\Weft.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path "$dir\Weft.exe") { Write-Output "::error::the uninstaller left Weft.exe"; exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
             dist/weft-${{ env.VERSION }}-windows.exe
+            dist/Weft-${{ env.VERSION }}-windows-setup.exe
             dist/windows-update.json
           if-no-files-found: error
 
@@ -710,5 +743,6 @@ jobs:
             "dist/weft-$VERSION.apk" \
             dist/android-update.json \
             "dist/weft-$VERSION-windows.exe" \
+            "dist/Weft-$VERSION-windows-setup.exe" \
             dist/windows-update.json \
             "dist/Weft-$VERSION-ios.ipa"

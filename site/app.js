@@ -34,11 +34,12 @@
 
   /* Downloads ------------------------------------------------------------ */
   // Each platform lists its asset patterns in order of preference: the Mac
-  // gets the .dmg, or the zip on releases published before the .dmg existed.
+  // gets the .dmg, or the zip on releases published before the .dmg existed;
+  // Windows the installer, or the bare executable on older releases.
   const ASSETS = {
     android: [/\.apk$/i],
     mac: [/-mac\.dmg$/i, /-mac\.zip$/i],
-    windows: [/-windows\.exe$/i],
+    windows: [/-windows-setup\.exe$/i, /-windows\.exe$/i],
     ios: [/-ios\.ipa$/i],
   };
   const LABELS = T.download;
