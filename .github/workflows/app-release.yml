@@ -511,8 +511,14 @@ jobs:
           # newest, as the build cache keeps older ones.
           $icon = Get-ChildItem windows/target/release/build -Recurse -Filter weft.ico |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          $iconArgs = if ($icon) { @("/DSetupIcon=$($icon.FullName)") } else { @() }
-          & $iscc "/DAppVersion=$env:VERSION" "/DSourceExe=$PWD\dist\weft-$env:VERSION-windows.exe" @iconArgs "/O$PWD\dist" windows/installer/weft.iss
+          $isccArgs = [System.Collections.Generic.List[string]]::new()
+          $isccArgs.Add("/DAppVersion=$env:VERSION")
+          $isccArgs.Add((Join-Path $PWD "dist\weft-$env:VERSION-windows.exe" | ForEach-Object { "/DSourceExe=$_" }))
+          if ($icon) { $isccArgs.Add("/DSetupIcon=$($icon.FullName)") }
+          $isccArgs.Add("/O$(Join-Path $PWD 'dist')")
+          $isccArgs.Add((Join-Path $PWD 'windows\installer\weft.iss'))
+          Write-Output "ISCC arguments:"; $isccArgs | ForEach-Object { Write-Output "  [$_]" }
+          & $iscc $isccArgs.ToArray()
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $setup = "dist/Weft-$env:VERSION-windows-setup.exe"
           if (-not (Test-Path -PathType Leaf $setup)) { Write-Output "::error::no installer at $setup"; exit 1 }
