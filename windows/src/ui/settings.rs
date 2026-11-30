@@ -669,6 +669,7 @@ mod tests {
             version_name: "0.2.0".into(),
             url: "https://github.com/fraustiz/weft/releases/download/app-v0.2.0/weft-0.2.0-windows.exe".into(),
             sha256: "a".repeat(64),
+            installer: None,
         };
         let (available, critical) =
             update_status_line(&UpdateState::Available(info.clone())).unwrap();

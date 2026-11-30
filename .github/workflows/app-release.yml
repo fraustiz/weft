@@ -524,13 +524,34 @@ jobs:
           if (-not (Test-Path -PathType Leaf $setup)) { Write-Output "::error::no installer at $setup"; exit 1 }
           Get-Item $setup | Format-List Name, Length
           # Installs it silently in a scratch folder, then uninstalls it.
+          # As a bare exe moving to the installed copy does (without
+          # /RELAUNCH, which would start it): the old exe must be gone.
           $dir = Join-Path $env:RUNNER_TEMP 'weft-install-test'
-          Start-Process -Wait $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir"
+          $oldExe = Join-Path $env:RUNNER_TEMP 'weft old copy\weft-windows.exe'
+          New-Item -ItemType Directory -Force (Split-Path $oldExe) | Out-Null
+          Copy-Item "dist/weft-$env:VERSION-windows.exe" $oldExe
+          Start-Process -Wait $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"", "/OLDEXE=`"$oldExe`""
           if (-not (Test-Path -PathType Leaf "$dir\Weft.exe")) { Write-Output "::error::the installer did not install Weft.exe"; exit 1 }
+          if (Test-Path $oldExe) { Write-Output "::error::the installer left the old exe"; exit 1 }
           Start-Process -Wait "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           # The uninstaller hands over to a copy of itself and returns early.
           for ($i = 0; $i -lt 60 -and (Test-Path "$dir\Weft.exe"); $i++) { Start-Sleep -Milliseconds 500 }
           if (Test-Path "$dir\Weft.exe") { Write-Output "::error::the uninstaller left Weft.exe"; exit 1 }
+      # A copy that is not installed updates through the installer and moves
+      # to %LOCALAPPDATA%\Programs\Weft (windows/src/update.rs).
+      - name: Installer in windows-update.json
+        shell: bash
+        run: |
+          setup="dist/Weft-$VERSION-windows-setup.exe"
+          sha256="$(sha256sum "$setup" | cut -d' ' -f1 | tr -d '\r')"
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::unexpected sha256 '$sha256'"; exit 1; }
+          jq \
+            --arg installerUrl "https://github.com/fraustiz/weft/releases/download/$TAG/Weft-$VERSION-windows-setup.exe" \
+            --arg installerSha256 "$sha256" \
+            '. + {installerUrl: $installerUrl, installerSha256: $installerSha256}' \
+            dist/windows-update.json >dist/windows-update.json.new
+          mv dist/windows-update.json.new dist/windows-update.json
+          cat dist/windows-update.json
       - uses: actions/upload-artifact@v7
         with:
           name: windows

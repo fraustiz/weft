@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use weft_cli::hex;
-use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
+use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, GetLastError};
 use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_DISABLE_REDIRECTS,
     WINHTTP_FLAG_SECURE, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_CONTENT_LENGTH,
@@ -28,6 +28,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
     WinHttpSetTimeouts,
 };
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 
 use crate::clipboard::wide;
 
@@ -56,6 +57,11 @@ const MAX_REDIRECTS: usize = 5;
 const BUFFER_LEN: usize = 64 * 1024;
 const PREFS_FILE: &str = "updates.json";
 const STAGING_DIR: &str = "updates";
+/// Where a copy that is not installed keeps the installer it moves to.
+const INSTALLER_DIR: &str = "installer";
+/// The installer's entry in Settings > Apps (windows/installer/weft.iss,
+/// AppId), whose `InstallLocation` is the installed copy's folder.
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E728875C-77AD-40A9-921B-B0C23D57A3C1}_is1";
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 
 const fn parse_u64_const(raw: &str) -> u64 {
@@ -245,6 +251,23 @@ pub struct UpdateInfo {
     pub version_name: String,
     pub url: String,
     pub sha256: String,
+    /// The same version as an installer, for a copy that is not installed
+    /// to move to (manifests from 0.3.9 on).
+    pub installer: Option<Download>,
+}
+
+/// A file to download and the SHA-256 it must have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub url: String,
+    pub sha256: String,
+}
+
+/// What to start once the app has quit, after an update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restart {
+    pub program: PathBuf,
+    pub args: Vec<String>,
 }
 
 impl UpdateInfo {
@@ -500,15 +523,102 @@ pub fn parse_manifest(json: &str, policy: &UpdatePolicy) -> Result<UpdateInfo, U
     let sha = map
         .get("sha256")
         .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(sha256_of)
         .ok_or_else(|| UpdateError::Invalid("sha256 missing or malformed".into()))?;
+    // Optional: an installer that is missing, malformed or not allowed is
+    // left out, and the executable is replaced as before.
+    let installer = map
+        .get("installerUrl")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|url| !url.is_empty() && policy.allows(url))
+        .zip(
+            map.get("installerSha256")
+                .and_then(|v| v.as_str())
+                .and_then(sha256_of),
+        )
+        .map(|(url, sha256)| Download {
+            url: url.to_owned(),
+            sha256,
+        });
     Ok(UpdateInfo {
         version_code: code,
         version_name: name.to_owned(),
         url: url.to_owned(),
         sha256: sha,
+        installer,
     })
+}
+
+/// A SHA-256 written as 64 hex digits, lowercased.
+fn sha256_of(text: &str) -> Option<String> {
+    let sha = text.trim().to_ascii_lowercase();
+    (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(sha)
+}
+
+/// The folder the installer put Weft in, from its uninstall entry.
+fn install_location() -> Option<PathBuf> {
+    let (key, name) = (wide(UNINSTALL_KEY), wide("InstallLocation"));
+    let mut size: u32 = 0;
+    // SAFETY: both strings are NUL-terminated and outlive the call; with no
+    // buffer, the call only writes the size the value needs.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            null_mut(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS || size == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+    // SAFETY: `buf` holds `size` bytes, as the call above asked for.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let location = String::from_utf16_lossy(&buf[..len]);
+    (!location.trim().is_empty()).then(|| PathBuf::from(location))
+}
+
+/// Whether `exe` sits in the folder `location` names, letter case and a
+/// trailing separator aside.
+fn is_in_folder(exe: &Path, location: &Path) -> bool {
+    let folder = |path: &Path| {
+        path.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase()
+    };
+    exe.parent()
+        .is_some_and(|parent| folder(parent) == folder(location))
+}
+
+/// The arguments that make the installer move a copy that is not installed:
+/// silently, starting the installed copy at the end, and deleting `old_exe`.
+fn migration_args(old_exe: &Path) -> Vec<String> {
+    vec![
+        "/VERYSILENT".into(),
+        "/SUPPRESSMSGBOXES".into(),
+        "/NORESTART".into(),
+        "/RELAUNCH=1".into(),
+        format!("/OLDEXE={}", old_exe.display()),
+    ]
 }
 
 /// Daily automatic check schedule.
@@ -667,6 +777,7 @@ fn replace_executable_inner(
 /// previous process is still releasing its image lock on `.exe.old`.
 pub fn cleanup_old_executable(state_dir: &Path) {
     let _ = fs::remove_dir_all(state_dir.join(STAGING_DIR));
+    let _ = fs::remove_dir_all(state_dir.join(INSTALLER_DIR));
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
@@ -818,7 +929,19 @@ impl UpdateClient {
         target: &Path,
         mut progress: impl FnMut(u64, Option<u64>),
     ) -> Result<(), UpdateError> {
-        let result = self.download_inner(info, target, &mut progress);
+        self.download_file(&info.url, &info.sha256, target, &mut progress)
+    }
+
+    /// Downloads `url` to `target` and checks its SHA-256; `target` is
+    /// deleted on any failure.
+    pub fn download_file(
+        &self,
+        url: &str,
+        sha256: &str,
+        target: &Path,
+        mut progress: impl FnMut(u64, Option<u64>),
+    ) -> Result<(), UpdateError> {
+        let result = self.download_inner(url, sha256, target, &mut progress);
         if result.is_err() {
             let _ = fs::remove_file(target);
         }
@@ -827,14 +950,15 @@ impl UpdateClient {
 
     fn download_inner(
         &self,
-        info: &UpdateInfo,
+        url: &str,
+        sha256: &str,
         target: &Path,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<(), UpdateError> {
-        if !self.policy.allows(&info.url) {
+        if !self.policy.allows(url) {
             return Err(UpdateError::Invalid("url not allowed".into()));
         }
-        let response = self.get(&info.url)?;
+        let response = self.get(url)?;
         let total = response.content_length;
         if total.is_some_and(|len| len > MAX_EXE_BYTES) {
             return Err(UpdateError::Invalid("executable too large".into()));
@@ -859,7 +983,7 @@ impl UpdateClient {
         }
         file.sync_all().map_err(install_error)?;
         drop(file);
-        if hex(&hasher.finish()) != info.sha256 {
+        if hex(&hasher.finish()) != sha256 {
             return Err(UpdateError::BadHash);
         }
         Ok(())
@@ -1108,7 +1232,7 @@ pub struct Updater {
     board: Mutex<Board>,
     changed: Condvar,
     busy: AtomicBool,
-    restart_exe: Mutex<Option<PathBuf>>,
+    restart: Mutex<Option<Restart>>,
     on_available: Box<dyn Fn(&str) + Send + Sync>,
     on_restart: Box<dyn Fn() + Send + Sync>,
 }
@@ -1166,7 +1290,7 @@ impl Updater {
             }),
             changed: Condvar::new(),
             busy: AtomicBool::new(false),
-            restart_exe: Mutex::new(None),
+            restart: Mutex::new(None),
             on_available: Box::new(on_available),
             on_restart: Box::new(on_restart),
         })
@@ -1198,10 +1322,11 @@ impl Updater {
         self.changed.notify_all();
     }
 
-    /// Returns and clears the executable path to spawn on exit, if an update
-    /// was just installed.
-    pub fn take_restart_exe(&self) -> Option<PathBuf> {
-        self.restart_exe.lock().unwrap().take()
+    /// Returns and clears what to start on exit, if an update was just
+    /// installed: the updated executable, or the installer a copy that was
+    /// not installed moves to.
+    pub fn take_restart(&self) -> Option<Restart> {
+        self.restart.lock().unwrap().take()
     }
 
     pub fn set_auto_check(&self, auto_check: bool) {
@@ -1362,7 +1487,17 @@ impl Updater {
                 info
             }
         };
-        let staging = self.state_dir.join(STAGING_DIR);
+        // A copy that is not where the installer put Weft (run from
+        // Downloads, say) moves to an installed one, when the release has an
+        // installer; an installed copy replaces its own executable.
+        let installer = info.installer.clone().filter(|_| {
+            !install_location().is_some_and(|location| is_in_folder(target_exe, &location))
+        });
+        let staging = self.state_dir.join(if installer.is_some() {
+            INSTALLER_DIR
+        } else {
+            STAGING_DIR
+        });
         let _ = retrying(|| match fs::remove_dir_all(&staging) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
             result => result,
@@ -1375,7 +1510,19 @@ impl Updater {
             });
             return;
         }
-        let staged = staging.join(format!("weft-{}.exe", info.version_code));
+        let (staged, download) = match &installer {
+            Some(setup) => (
+                staging.join(format!("Weft-{}-setup.exe", info.version_code)),
+                setup.clone(),
+            ),
+            None => (
+                staging.join(format!("weft-{}.exe", info.version_code)),
+                Download {
+                    url: info.url.clone(),
+                    sha256: info.sha256.clone(),
+                },
+            ),
+        };
         self.publish_state(UpdateState::Downloading {
             info: info.clone(),
             done: 0,
@@ -1384,31 +1531,46 @@ impl Updater {
 
         let mut last_step: Option<u64> = None;
         let step_info = info.clone();
-        let downloaded = self.client.download(&info, &staged, |done, total| {
-            let step = match total {
-                Some(total) if total > 0 => done.saturating_mul(1000) / total,
-                _ => done / (256 * 1024),
-            };
-            if last_step != Some(step) {
-                last_step = Some(step);
-                self.publish_state(UpdateState::Downloading {
-                    info: step_info.clone(),
-                    done,
-                    total,
+        let downloaded =
+            self.client
+                .download_file(&download.url, &download.sha256, &staged, |done, total| {
+                    let step = match total {
+                        Some(total) if total > 0 => done.saturating_mul(1000) / total,
+                        _ => done / (256 * 1024),
+                    };
+                    if last_step != Some(step) {
+                        last_step = Some(step);
+                        self.publish_state(UpdateState::Downloading {
+                            info: step_info.clone(),
+                            done,
+                            total,
+                        });
+                    }
                 });
-            }
-        });
 
         let outcome = downloaded.and_then(|()| {
             check_pe_executable(&staged)?;
             self.publish_state(UpdateState::Installing(info.clone()));
-            replace_executable(&staged, target_exe)
+            match installer {
+                // The installer runs once the app has quit (main.rs).
+                Some(_) => Ok(Restart {
+                    program: staged.clone(),
+                    args: migration_args(target_exe),
+                }),
+                None => replace_executable(&staged, target_exe).map(|()| Restart {
+                    program: target_exe.to_path_buf(),
+                    args: Vec::new(),
+                }),
+            }
         });
-        let _ = fs::remove_dir_all(&staging);
+        // The installer stays until it has run; the next start removes it.
+        if outcome.is_err() || staging.ends_with(STAGING_DIR) {
+            let _ = fs::remove_dir_all(&staging);
+        }
 
         match outcome {
-            Ok(()) => {
-                *self.restart_exe.lock().unwrap() = Some(target_exe.to_path_buf());
+            Ok(restart) => {
+                *self.restart.lock().unwrap() = Some(restart);
                 self.publish_state(UpdateState::Restarting(info));
                 (self.on_restart)();
             }
@@ -1508,6 +1670,7 @@ mod tests {
                 version_name: "0.2.0".into(),
                 url: SAMPLE_URL.into(),
                 sha256: sha.clone(),
+                installer: None,
             }
         );
 
@@ -1795,6 +1958,7 @@ mod tests {
             version_name: "1.0.0".into(),
             url: format!("{}/weft.exe", server.base),
             sha256: "0".repeat(64),
+            installer: None,
         };
         assert_eq!(
             client.download(&info, &target, |_, _| {}),
@@ -1821,12 +1985,126 @@ mod tests {
             version_name: "1.0.0".into(),
             url: format!("{}/redirect", server.base),
             sha256: "0".repeat(64),
+            installer: None,
         };
         assert!(matches!(
             client.download(&info, &target, |_, _| {}),
             Err(UpdateError::Invalid(_))
         ));
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn manifest_installer_is_optional_and_checked() {
+        let policy = UpdatePolicy::github();
+        let sha = sample_sha();
+        let setup = "https://github.com/fraustiz/weft/releases/download/app-v0.3.9/Weft-0.3.9-windows-setup.exe";
+        let with = |extra: &str| {
+            parse_manifest(
+                &manifest_json(
+                    "130",
+                    "\"0.3.9\"",
+                    &format!("\"{SAMPLE_URL}\""),
+                    &format!("\"{sha}\""),
+                    extra,
+                ),
+                &policy,
+            )
+            .unwrap()
+            .installer
+        };
+        assert_eq!(
+            with(&format!(
+                r#", "installerUrl": "{setup}", "installerSha256": "{}""#,
+                "B".repeat(64)
+            )),
+            Some(Download {
+                url: setup.into(),
+                sha256: "b".repeat(64),
+            })
+        );
+        assert_eq!(with(""), None);
+        assert_eq!(with(&format!(r#", "installerUrl": "{setup}""#)), None);
+        assert_eq!(
+            with(&format!(
+                r#", "installerUrl": "https://example.com/setup.exe", "installerSha256": "{sha}""#
+            )),
+            None
+        );
+        assert_eq!(
+            with(&format!(
+                r#", "installerUrl": "{setup}", "installerSha256": "nope""#
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn installed_copy_is_told_by_its_folder() {
+        let location = Path::new(r"C:\Users\Ada\AppData\Local\Programs\Weft\");
+        assert!(is_in_folder(
+            Path::new(r"C:\Users\Ada\AppData\Local\Programs\Weft\Weft.exe"),
+            location
+        ));
+        assert!(is_in_folder(
+            Path::new(r"c:\users\ada\appdata\local\programs\weft\Weft.exe"),
+            location
+        ));
+        assert!(!is_in_folder(
+            Path::new(r"C:\Users\Ada\Downloads\weft-0.3.8-windows.exe"),
+            location
+        ));
+        let args = migration_args(Path::new(r"C:\Users\Ada\Downloads\weft.exe"));
+        assert!(args.contains(&"/VERYSILENT".to_owned()));
+        assert!(args.contains(&"/RELAUNCH=1".to_owned()));
+        assert_eq!(
+            args.last().unwrap(),
+            r"/OLDEXE=C:\Users\Ada\Downloads\weft.exe"
+        );
+    }
+
+    #[test]
+    fn a_copy_that_is_not_installed_moves_to_the_installer() {
+        let setup = fake_x64_pe(8_192);
+        let server = TestServer::start(setup.clone());
+        let sha = Sha256::hex_digest(&setup);
+        let base = server.base.clone();
+        server.routes.lock().unwrap().manifest = Some(format!(
+            r#"{{"versionCode": 7, "versionName": "1.0.0", "url": "{base}/weft.exe", "sha256": "{sha}", "installerUrl": "{base}/weft.exe", "installerSha256": "{sha}"}}"#
+        ));
+        let manifest_url = format!("{base}/windows-update.json");
+        let client = UpdateClient::new(&manifest_url, UpdatePolicy::for_override(&manifest_url));
+
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        let bare_exe = dir.path().join("weft-windows.exe");
+        let old = fake_x64_pe(512);
+        fs::write(&bare_exe, &old).unwrap();
+        let updater = Updater::with_client(state_dir.clone(), 1, client, |_| {}, || {});
+
+        updater.check();
+        let mut snap = updater.wait_newer(0).unwrap();
+        while !matches!(snap.state, UpdateState::Available(_)) {
+            snap = updater.wait_newer(snap.generation).unwrap();
+        }
+        updater.install_into(bare_exe.clone());
+        while !matches!(
+            snap.state,
+            UpdateState::Restarting(_) | UpdateState::Failed { .. }
+        ) {
+            snap = updater.wait_newer(snap.generation).unwrap();
+        }
+        assert!(matches!(snap.state, UpdateState::Restarting(_)), "{snap:?}");
+        // The bare executable is left for the installer, which deletes it.
+        assert_eq!(fs::read(&bare_exe).unwrap(), old);
+        let restart = updater.take_restart().unwrap();
+        assert_eq!(
+            restart.program,
+            state_dir.join(INSTALLER_DIR).join("Weft-7-setup.exe")
+        );
+        assert_eq!(fs::read(&restart.program).unwrap(), setup);
+        assert_eq!(restart.args, migration_args(&bare_exe));
+        updater.stop();
     }
 
     #[test]
@@ -1891,7 +2169,13 @@ mod tests {
         }
         assert!(matches!(snap.state, UpdateState::Restarting(_)));
         assert_eq!(fs::read(&installed_exe).unwrap(), new_exe);
-        assert_eq!(updater.take_restart_exe(), Some(installed_exe));
+        assert_eq!(
+            updater.take_restart(),
+            Some(Restart {
+                program: installed_exe,
+                args: Vec::new(),
+            })
+        );
         assert!(restarted.load(Ordering::SeqCst));
         updater.stop();
         assert!(updater.wait_newer(snap.generation).is_none());

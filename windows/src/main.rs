@@ -185,10 +185,13 @@ fn main() -> ExitCode {
         tracing::warn!("the connection did not close in time");
     }
 
-    if let Some(exe) = updater.take_restart_exe() {
+    if let Some(restart) = updater.take_restart() {
         tray::release_single_instance();
-        if let Err(err) = std::process::Command::new(&exe).spawn() {
-            tracing::error!(error = %err, "could not start the updated executable");
+        if let Err(err) = std::process::Command::new(&restart.program)
+            .args(&restart.args)
+            .spawn()
+        {
+            tracing::error!(error = %err, "could not start the update");
         }
     }
     ExitCode::SUCCESS

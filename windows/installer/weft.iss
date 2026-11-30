@@ -7,6 +7,12 @@
 ;   ISCC /DAppVersion=X.Y.Z /DSourceExe=<weft-windows.exe> [/DSetupIcon=<weft.ico>]
 ;        /O<output dir> windows/installer/weft.iss
 ; which writes Weft-X.Y.Z-windows-setup.exe.
+;
+; Parameters the app passes when a copy that was not installed (a bare exe
+; run from Downloads, say) updates itself through this installer:
+;   /VERYSILENT /SUPPRESSMSGBOXES /NORESTART  no wizard
+;   /RELAUNCH=1         start the installed Weft at the end
+;   /OLDEXE=<path>      the bare exe, deleted once installed
 
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z
@@ -63,6 +69,9 @@ Name: "{autodesktop}\Weft"; Filename: "{app}\Weft.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Weft.exe"; Description: "{cm:LaunchProgram,Weft}"; Flags: nowait postinstall skipifsilent
+; A copy that was not installed moves here through a silent install
+; (src/update.rs, migration_args): start the installed one.
+Filename: "{app}\Weft.exe"; Flags: nowait; Check: RelaunchAsked
 
 [UninstallRun]
 ; The tray keeps the app running with no window: stop it before removing it.
@@ -85,15 +94,42 @@ begin
   Result := RegQueryStringValue(HKCU, RunKey, RunValue, Command);
 end;
 
+function RelaunchAsked: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+{ The bare exe a copy moved from: it has quit before this installer ran, but
+  Windows may hold the file a moment longer. }
+procedure DeleteOldExe;
+var
+  OldExe: String;
+  Tries: Integer;
+begin
+  OldExe := ExpandConstant('{param:OLDEXE|}');
+  if (OldExe = '') or (CompareText(ExtractFileExt(OldExe), '.exe') <> 0)
+    or (CompareText(OldExe, ExpandConstant('{app}\Weft.exe')) = 0) then
+    Exit;
+  for Tries := 1 to 20 do
+  begin
+    if (not FileExists(OldExe)) or DeleteFile(OldExe) then
+      Exit;
+    Sleep(250);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Command: String;
 begin
+  if CurStep <> ssPostInstall then
+    Exit;
   { Someone who ran the bare exe before keeps "Start with Windows", now for
     the installed copy. The setting itself stays the app's. }
-  if (CurStep = ssPostInstall) and StartsWithWindows(Command) then
+  if StartsWithWindows(Command) then
     RegWriteStringValue(HKCU, RunKey, RunValue,
       '"' + ExpandConstant('{app}\Weft.exe') + '" --startup');
+  DeleteOldExe;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
