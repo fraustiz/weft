@@ -19,13 +19,13 @@ pub struct DesktopPaths {
 /// The brand mark, as every platform's app icon shows it.
 const MARK: &str = include_str!("../../brand/final/weft-mark.svg");
 
-/// The desktop entry's icon: the mark alone in the brand orange, its view
-/// box cropped to the mark's edges (x 14 to 80, y 19.4 to 88) and made
-/// square around them, on a transparent background.
+/// The desktop entry's icon: the mark alone in the brand orange, on a
+/// transparent background. The view box is a square centred on the mark
+/// (x 14 to 80, y 19.4 to 88) that it fills to 40 of 48, as on Windows.
 pub fn render_icon() -> String {
     MARK.replacen(
         "viewBox=\"0 0 100 100\"",
-        "viewBox=\"12.7 19.4 68.6 68.6\"",
+        "viewBox=\"5.84 12.54 82.32 82.32\"",
         1,
     )
     .replace("currentColor", "#F26A21")
@@ -178,7 +178,7 @@ mod tests {
                 .icon_file
                 .ends_with("icons/hicolor/scalable/apps/weft-desktop.svg")
         );
-        assert!(icon.contains("viewBox=\"12.7 19.4 68.6 68.6\""));
+        assert!(icon.contains("viewBox=\"5.84 12.54 82.32 82.32\""));
         assert!(icon.contains("#F26A21") && !icon.contains("currentColor"));
 
         install_desktop(&paths, exe, true, &runner).unwrap();

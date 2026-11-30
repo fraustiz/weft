@@ -12,10 +12,13 @@ use std::path::{Path, PathBuf};
 use resvg::{tiny_skia, usvg};
 
 /// The mark alone, everywhere (Explorer, the windows, the taskbar, the
-/// notification area, toasts): no tile, cropped to its edges and painted in
-/// the brand orange.
+/// notification area, toasts): no tile, painted in the brand orange.
 const SOURCE: &str = "../brand/final/weft-mark.svg";
 const COLOR: &str = "#F26A21";
+/// How much of the square the mark fills: 40 of 48, the art area of the
+/// grid Windows icons are drawn on, so it sits at the size of the icons
+/// around it in the taskbar and the notification area.
+const FILL: f32 = 40.0 / 48.0;
 /// Where the copyright line of the version resource comes from.
 const LICENSE: &str = "../LICENSE";
 /// The sizes Windows picks from, for the notification area, the taskbar
@@ -161,8 +164,8 @@ fn rc_string(text: &str) -> String {
 }
 
 /// Writes the icon to `path`, and its largest image as a PNG to `png`: the
-/// mark scaled so that its longer side fills the image, centred, on a
-/// transparent background.
+/// mark scaled so that its longer side fills [`FILL`] of the image,
+/// centred, on a transparent background.
 fn write_icon(path: &Path, png: &Path) {
     let svg = fs::read_to_string(SOURCE)
         .expect("reading the brand mark")
@@ -181,7 +184,7 @@ fn write_icon(path: &Path, png: &Path) {
     let mut directory = ico::IconDir::new(ico::ResourceType::Icon);
     for size in SIZES {
         let mut pixmap = tiny_skia::Pixmap::new(size, size).expect("a non-empty image");
-        let scale = size as f32 / side;
+        let scale = size as f32 * FILL / side;
         let half = size as f32 / 2.0;
         let transform = tiny_skia::Transform::from_row(
             scale,
