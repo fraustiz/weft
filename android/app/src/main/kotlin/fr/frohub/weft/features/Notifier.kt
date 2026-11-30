@@ -74,7 +74,7 @@ class Notifier(private val context: Context) {
         val fullScreen = BuildConfig.FULL_SCREEN_INTENT_ENABLED &&
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || manager.canUseFullScreenIntent())
         val notification = Notification.Builder(context, CHANNEL_RING)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.ring_title))
             .setContentText(context.getString(R.string.ring_body, deviceLabel))
             .setCategory(Notification.CATEGORY_ALARM)
@@ -97,7 +97,7 @@ class Notifier(private val context: Context) {
 
     fun ping(deviceLabel: String, message: String?) {
         val notification = Notification.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.ping_title, deviceLabel))
             .apply { if (!message.isNullOrBlank()) setContentText(message) }
             .setContentIntent(openApp())
@@ -114,7 +114,7 @@ class Notifier(private val context: Context) {
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val notification = Notification.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.link_title, deviceLabel))
             .setContentText(url)
             .setStyle(Notification.BigTextStyle().bigText(url))
@@ -133,7 +133,7 @@ class Notifier(private val context: Context) {
         val title = if (incoming) R.string.file_receiving else R.string.file_sending
         val permille = if (size == 0L) 1000 else (done * 1000 / size).toInt()
         val notification = Notification.Builder(context, CHANNEL_TRANSFERS)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(title, name))
             .setContentText(deviceLabel)
             .setProgress(1000, permille, false)
@@ -159,7 +159,7 @@ class Notifier(private val context: Context) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val id = transferNotificationId(transferId)
         val notification = Notification.Builder(context, CHANNEL_FILES)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.file_received, name))
             .setContentText(context.getString(R.string.file_received_body, deviceLabel))
             .setContentIntent(PendingIntent.getActivity(context, id, view, PendingIntent.FLAG_IMMUTABLE))
@@ -171,7 +171,7 @@ class Notifier(private val context: Context) {
     /** A transfer that ended without the file: [message] says why. */
     fun transferEnded(transferId: String, title: String, message: String) {
         val notification = Notification.Builder(context, CHANNEL_FILES)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
             .setContentIntent(openApp())
@@ -197,7 +197,7 @@ class Notifier(private val context: Context) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(context, CHANNEL_UPDATES)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.update_available, versionName))
             .setContentText(context.getString(R.string.update_notification_body))
             .setContentIntent(open)
@@ -228,7 +228,7 @@ class Notifier(private val context: Context) {
             mediaButton(deviceIdHex, Packet.MEDIA_NEXT, R.drawable.ic_skip_next, R.string.action_next).takeIf { player.canNext },
         )
         val notification = Notification.Builder(context, CHANNEL_MEDIA)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(player.title ?: context.getString(R.string.now_playing_untitled))
             .setContentText(player.artist)
             .setSubText(shown.source)
