@@ -298,11 +298,15 @@ fn update_error_text(error: &UpdateError) -> String {
             "Weft ne peut pas se remplacer dans ce dossier. Téléchargez plutôt la mise à jour sur GitHub.",
         )
         .to_owned(),
-        UpdateError::Install(_) => t(
-            "The update could not be installed. Nothing was changed.",
-            "La mise à jour n'a pas pu être installée. Rien n'a été modifié.",
-        )
-        .to_owned(),
+        // The system's reason, so a failure can be told apart from another.
+        UpdateError::Install(reason) => {
+            let reason = reason.trim_end_matches('.');
+            if is_french() {
+                format!("La mise à jour n'a pas pu être installée ({reason}). Rien n'a été modifié.")
+            } else {
+                format!("The update could not be installed ({reason}). Nothing was changed.")
+            }
+        }
     }
 }
 

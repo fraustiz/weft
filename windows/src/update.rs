@@ -541,7 +541,7 @@ impl UpdateSchedule {
 /// to a `PE\0\0` signature for `IMAGE_FILE_MACHINE_AMD64` (`0x8664`).
 pub fn check_pe_executable(path: &Path) -> Result<(), UpdateError> {
     let invalid = |why: &str| UpdateError::Invalid(why.to_owned());
-    let mut file = File::open(path).map_err(|err| UpdateError::Install(err.to_string()))?;
+    let mut file = retrying(|| File::open(path)).map_err(install_error)?;
     let mut dos = [0u8; 64];
     file.read_exact(&mut dos)
         .map_err(|_| invalid("executable header truncated"))?;
@@ -581,6 +581,39 @@ fn map_write_error(err: io::Error) -> UpdateError {
     }
 }
 
+/// Windows codes for a file another process holds for a moment, typically
+/// an antivirus scanning a file just written: access denied, sharing
+/// violation, lock violation.
+const TRANSIENT_OS_ERRORS: [i32; 3] = [5, 32, 33];
+/// How often, and how long apart, a transient failure is tried again: two
+/// seconds at most.
+const RETRIES: u32 = 10;
+const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Runs `op`, trying again while it fails with a transient Windows error.
+fn retrying<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut tries = 0;
+    loop {
+        match op() {
+            Err(err)
+                if tries < RETRIES
+                    && err
+                        .raw_os_error()
+                        .is_some_and(|code| TRANSIENT_OS_ERRORS.contains(&code)) =>
+            {
+                tries += 1;
+                std::thread::sleep(RETRY_DELAY);
+            }
+            result => return result,
+        }
+    }
+}
+
+/// An I/O error on the update's own files (staging folder, download).
+fn install_error(err: io::Error) -> UpdateError {
+    UpdateError::Install(err.to_string())
+}
+
 /// Atomically replaces `target_exe` with `staged`:
 /// 1. Places `staged` at `<target_exe>.new` in the same folder.
 /// 2. Renames `<target_exe>` to `<target_exe>.old` (permitted on a running
@@ -588,7 +621,9 @@ fn map_write_error(err: io::Error) -> UpdateError {
 /// 3. Renames `<target_exe>.new` to `<target_exe>`, rolling `<target_exe>.old`
 ///    back to `<target_exe>` if step 3 fails.
 pub fn replace_executable(staged: &Path, target_exe: &Path) -> Result<(), UpdateError> {
-    replace_executable_inner(staged, target_exe, |from, to| fs::rename(from, to))
+    replace_executable_inner(staged, target_exe, |from, to| {
+        retrying(|| fs::rename(from, to))
+    })
 }
 
 fn replace_executable_inner(
@@ -600,21 +635,21 @@ fn replace_executable_inner(
     let old_path = side_path(target_exe, ".old");
 
     if new_path.exists() {
-        fs::remove_file(&new_path).map_err(map_write_error)?;
+        retrying(|| fs::remove_file(&new_path)).map_err(map_write_error)?;
     }
     if old_path.exists() {
-        fs::remove_file(&old_path).map_err(map_write_error)?;
+        retrying(|| fs::remove_file(&old_path)).map_err(map_write_error)?;
     }
 
-    if let Err(err) = fs::rename(staged, &new_path) {
+    if let Err(err) = retrying(|| fs::rename(staged, &new_path)) {
         if err.kind() == io::ErrorKind::PermissionDenied {
             return Err(UpdateError::WriteProtected);
         }
-        fs::copy(staged, &new_path).map_err(map_write_error)?;
+        retrying(|| fs::copy(staged, &new_path)).map_err(map_write_error)?;
         let _ = fs::remove_file(staged);
     }
 
-    if let Err(err) = fs::rename(target_exe, &old_path) {
+    if let Err(err) = retrying(|| fs::rename(target_exe, &old_path)) {
         let _ = fs::remove_file(&new_path);
         return Err(map_write_error(err));
     }
@@ -804,7 +839,7 @@ impl UpdateClient {
         if total.is_some_and(|len| len > MAX_EXE_BYTES) {
             return Err(UpdateError::Invalid("executable too large".into()));
         }
-        let mut file = File::create(target).map_err(|err| UpdateError::Install(err.to_string()))?;
+        let mut file = retrying(|| File::create(target)).map_err(install_error)?;
         let mut hasher = Sha256::new();
         let mut buf = vec![0u8; BUFFER_LEN];
         let mut done: u64 = 0;
@@ -819,12 +854,10 @@ impl UpdateClient {
                 return Err(UpdateError::Invalid("executable too large".into()));
             }
             hasher.update(&buf[..read]);
-            file.write_all(&buf[..read])
-                .map_err(|err| UpdateError::Install(err.to_string()))?;
+            file.write_all(&buf[..read]).map_err(install_error)?;
             progress(done, total);
         }
-        file.sync_all()
-            .map_err(|err| UpdateError::Install(err.to_string()))?;
+        file.sync_all().map_err(install_error)?;
         drop(file);
         if hex(&hasher.finish()) != info.sha256 {
             return Err(UpdateError::BadHash);
@@ -1320,11 +1353,24 @@ impl Updater {
     }
 
     fn run_install(&self, info: UpdateInfo, target_exe: &Path) {
+        // What was found at the last check may be old: install the latest.
+        let info = match self.client.fetch_latest() {
+            Ok(latest) if latest.is_newer_than(self.installed_code) => latest,
+            Ok(_) => info,
+            Err(error) => {
+                tracing::debug!(%error, "manifest not refreshed before installing");
+                info
+            }
+        };
         let staging = self.state_dir.join(STAGING_DIR);
-        let _ = fs::remove_dir_all(&staging);
-        if let Err(err) = fs::create_dir_all(&staging) {
+        let _ = retrying(|| match fs::remove_dir_all(&staging) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        });
+        if let Err(err) = retrying(|| fs::create_dir_all(&staging)) {
+            tracing::warn!(error = %err, "update staging folder failed");
             self.publish_state(UpdateState::Failed {
-                error: UpdateError::Install(err.to_string()),
+                error: install_error(err),
                 info: Some(info),
             });
             return;
