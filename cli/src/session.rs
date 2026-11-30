@@ -734,6 +734,34 @@ impl Session {
         self.send_name(&[to]).await
     }
 
+    /// The names this device knows for its trusted devices other than `to`,
+    /// for the `names` packet (`docs/features.md` section 2).
+    pub fn names_for(&self, to: &[u8; 16]) -> Vec<([u8; 16], String)> {
+        self.state
+            .devices
+            .iter()
+            .filter(|device| device.device_id() != *to)
+            .filter_map(|device| Some((device.device_id(), device.name.clone()?)))
+            .collect()
+    }
+
+    /// Saves the names `from` gave for other members, for the trusted
+    /// devices that have not announced one yet. A name for this device, for
+    /// `from` itself, or that is not a valid Device name is ignored. Returns
+    /// how many names were saved.
+    pub fn learn_names(&mut self, from: [u8; 16], names: &[([u8; 16], String)]) -> Result<usize> {
+        let me = self.device_id();
+        let (saved, state) = self.dir.update(|state| {
+            names
+                .iter()
+                .filter(|(id, name)| *id != me && *id != from && encode_device_name(name).is_ok())
+                .filter(|(id, name)| state.adopt_device_name(id, name.clone()))
+                .count()
+        })?;
+        self.state = state;
+        Ok(saved)
+    }
+
     /// Changes this device's name, saves it, then sends it to every trusted
     /// device and waits until the relay has handled it. Returns how many
     /// devices it was sent to. The name is saved even if sending fails.

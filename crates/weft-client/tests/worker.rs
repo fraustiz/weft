@@ -17,7 +17,7 @@ use weft_client::features::{Features, Settings, UserCommand};
 use weft_client::input::{Button, Input, Key, Modifiers, Press};
 use weft_client::media::{Cover, LocalPlayer, MAX_ART_LEN};
 use weft_client::packets::{
-    self, Battery, Call, Capabilities, Connectivity, FileOffer, MediaAction, MediaArt,
+    self, Battery, Call, Capabilities, Connectivity, FileOffer, KnownName, MediaAction, MediaArt,
     MediaCommand, Notification, Packet, Parsed, Player, Volume, VolumeSet, transfer_id,
 };
 use weft_client::sms::SendState;
@@ -1073,6 +1073,80 @@ async fn names_go_again_with_the_capabilities() {
                 })
             })
             .await;
+        tested.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn members_share_the_names_of_the_others() {
+    timed(async {
+        let url = start_relay().await;
+        let (tested, mut phone) = paired(&url).await;
+        let (pc, phone_id) = (tested.id(), phone.id());
+
+        // A device that joins gets the names of the members already there.
+        let mut tablet = Peer::connect(&url, "Test tablet").await;
+        tested.pair(&mut tablet, "Test tablet").await;
+        let tablet_id = tablet.id();
+        let packet = tablet
+            .expect_packet(pc, |packet| matches!(packet, Packet::Names { .. }))
+            .await;
+        assert_eq!(
+            packet,
+            Packet::Names {
+                names: vec![KnownName {
+                    id: weft_cli::hex(&phone_id),
+                    name: "Test phone".into(),
+                }],
+            }
+        );
+
+        // A name a member gives fills in a device never heard from...
+        tested
+            .dir
+            .update(|state| {
+                for device in &mut state.devices {
+                    if device.device_id() == tablet_id {
+                        device.name = None;
+                    }
+                }
+            })
+            .unwrap();
+        let named = |name: &str| Packet::Names {
+            names: vec![KnownName {
+                id: weft_cli::hex(&tablet_id),
+                name: name.into(),
+            }],
+        };
+        phone.send(pc, &named("From the phone")).await;
+        tested
+            .wait(|snapshot| {
+                snapshot.devices.iter().any(|device| {
+                    device.id == tablet_id && device.name.as_deref() == Some("From the phone")
+                })
+            })
+            .await;
+
+        // ...but never replaces a name the device announced itself.
+        tablet.session.rename("Renamed tablet").await.unwrap();
+        tested
+            .wait(|snapshot| {
+                snapshot.devices.iter().any(|device| {
+                    device.id == tablet_id && device.name.as_deref() == Some("Renamed tablet")
+                })
+            })
+            .await;
+        phone.send(pc, &named("Stale name")).await;
+        phone.send(pc, &Packet::Ring {}).await;
+        tested.wait(|snapshot| snapshot.ringing.is_some()).await;
+        let snapshot = tested.worker.snapshot();
+        let tablet_name = snapshot
+            .devices
+            .iter()
+            .find(|device| device.id == tablet_id)
+            .and_then(|device| device.name.clone());
+        assert_eq!(tablet_name.as_deref(), Some("Renamed tablet"));
         tested.stop().await;
     })
     .await;

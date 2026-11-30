@@ -221,6 +221,23 @@ impl State {
         }
     }
 
+    /// Records a name another member gave for a trusted device that has not
+    /// announced one yet. Returns `false` if the device is not trusted or
+    /// already has a name: the device's own announcement always wins.
+    pub fn adopt_device_name(&mut self, device_id: &[u8; 16], name: String) -> bool {
+        match self
+            .devices
+            .iter_mut()
+            .find(|d| d.device_id() == *device_id)
+        {
+            Some(device) if device.name.is_none() => {
+                device.name = Some(name);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Drops a device from the trusted list. Returns `false` if it was not
     /// trusted.
     pub fn untrust(&mut self, device_id: &[u8; 16]) -> bool {

@@ -185,3 +185,64 @@ async fn rename_rejects_invalid_names() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_member_fills_in_the_names_a_device_never_received() {
+    timed(async {
+        let url = start_relay().await;
+        let a_dev = TestDevice::named(&url, "A laptop");
+        let b_dev = TestDevice::named(&url, "B phone");
+        let c_dev = TestDevice::named(&url, "C tablet");
+        let mut a = a_dev.connect().await;
+        let mut b = b_dev.connect().await;
+        let mut c = c_dev.connect().await;
+        pair(&mut a, &mut b).await;
+        pair(&mut a, &mut c).await;
+        let (a_id, b_id, c_id) = (a.device_id(), b.device_id(), c.device_id());
+        assert_eq!(
+            next_event(&mut b).await,
+            Event::DeviceAdded {
+                by: a_id,
+                device: c_id,
+            }
+        );
+        expect_name(&mut b, &c).await;
+        expect_name(&mut c, &b).await;
+
+        // B lost C's name, as when C left before ever reaching B.
+        b.state_dir()
+            .update(|state| {
+                for device in &mut state.devices {
+                    if device.device_id() == c_id {
+                        device.name = None;
+                    }
+                }
+            })
+            .unwrap();
+        assert_eq!(name_of(&b, &c_id), None);
+
+        // A gives B the names of the others, never B's own.
+        let names = a.names_for(&b_id);
+        assert_eq!(names, [(c_id, "C tablet".to_owned())]);
+
+        // Ignored: names for B itself, for A (A announces its own), invalid
+        // names and unknown devices.
+        let noise = [
+            (b_id, "Not me".to_owned()),
+            (a_id, "Not A".to_owned()),
+            ([7; 16], "Stranger".to_owned()),
+            (c_id, String::new()),
+        ];
+        assert_eq!(b.learn_names(a_id, &noise).unwrap(), 0);
+        assert_eq!(b.learn_names(a_id, &names).unwrap(), 1);
+        assert_eq!(name_of(&b, &c_id).as_deref(), Some("C tablet"));
+        assert_eq!(name_of(&b, &a_id).as_deref(), Some("A laptop"));
+
+        // A name the device announced itself is never replaced.
+        let wrong = [(c_id, "Wrong".to_owned())];
+        assert_eq!(b.learn_names(a_id, &wrong).unwrap(), 0);
+        assert_eq!(name_of(&b, &c_id).as_deref(), Some("C tablet"));
+        drop(c);
+    })
+    .await;
+}

@@ -55,6 +55,18 @@ data class DeviceState(
     fun withDeviceName(deviceIdHex: String, name: String): DeviceState =
         copy(devices = devices.map { if (it.deviceIdHex == deviceIdHex) it.copy(name = name) else it })
 
+    /**
+     * Records the names another member gave (device id hex to name) for trusted devices that
+     * have not announced one: a name a device announced itself is never replaced.
+     */
+    fun adoptNames(names: List<Pair<String, String>>): DeviceState {
+        val given = names.toMap()
+        return copy(devices = devices.map { device ->
+            val name = given[device.deviceIdHex]
+            if (device.name == null && name != null) device.copy(name = name) else device
+        })
+    }
+
     fun untrust(deviceIdHex: String): DeviceState = copy(devices = devices.filterNot { it.deviceIdHex == deviceIdHex })
 
     /** Increments the send counter of every device in [deviceIds]; returns the new counters too. */

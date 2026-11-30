@@ -655,6 +655,19 @@ class WeftCore internal constructor(
     private suspend fun announceLan(deviceIds: List<String>) {
         val transport = lan ?: return
         val packet = JSONObject().put("type", "lan.endpoints").put("port", transport.port)
+    /**
+     * Sends each of [deviceIds] the names this phone knows for the other members, so a device
+     * that never heard from one of them still shows its name (docs/features.md, section 2).
+     */
+    suspend fun sendKnownNames(deviceIds: List<String>) {
+        if (!relay.isConnected) return
+        val known = repository.load().devices.mapNotNull { device -> device.name?.let { device.deviceIdHex to it } }
+        for (to in deviceIds) {
+            val packet = NameRules.packet(known, to) ?: continue
+            sendPacket(listOf(to), packet)
+        }
+    }
+
             .put("addrs", JSONArray(transport.addresses())).toString().toByteArray(Charsets.UTF_8)
         // Always use the relay: an old direct route may belong to a restarted peer.
         sender.sendEnvelope(deviceIds, Kind.PACKET, packet, allowDirect = false)
@@ -780,6 +793,9 @@ class WeftCore internal constructor(
             return
         }
         if (!pending.result.complete(JoinOutcome.Welcome(header, decodeWelcome(plaintext)))) return
+                } else if (packet?.optString("type") == NameRules.TYPE) {
+                    val names = NameRules.parse(packet, senderHex, local.deviceId.toHex())
+                    if (names.isNotEmpty()) repository.update { state -> state.adoptNames(names) to Unit }
         // What the owner sends right after the Welcome (its name) is only accepted from a
         // trusted device: hold the next frames until the join has saved the group.
         if (withTimeoutOrNull(SETTLE_WAIT) { pending.settled.await() } == null) {

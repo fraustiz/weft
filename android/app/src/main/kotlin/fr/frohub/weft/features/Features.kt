@@ -279,6 +279,7 @@ class Features(private val context: Context, private val core: WeftCore) : Packe
         if (deviceIds.isEmpty()) return
         if (withName) core.resendName(deviceIds)
         send(deviceIds, capabilitiesOf(settings.enabled.value))
+        core.sendKnownNames(deviceIds)
         if (settings.isEnabled(Feature.BATTERY)) battery.current?.let { send(deviceIds, it) }
         if (settings.isEnabled(Feature.CONNECTIVITY)) connectivity.current?.let { send(deviceIds, it) }
         if (settings.isEnabled(Feature.VOLUME)) volume.current?.let { send(deviceIds, it) }

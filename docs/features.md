@@ -30,6 +30,15 @@ Whenever a device sends its Device name (kind `0x06`, `protocol.md` section 5), 
 - The receiver stores the last one per device and shows only the actions the other side handles (no "Ring" button for a device without `ring` in its `incoming`).
 - When a device receives `capabilities` from a device it has no state for yet, it answers with its own (so both sides converge after either one restarts). A device also sends its current state packets (`battery`, `media`, `volume`…) right after sending its capabilities, so a fresh connection shows real values at once.
 
+Right after its `capabilities`, a device sends the same device the names it knows for the **other** members, so a device learns the name of a member it never heard from (one that joined, then left before both were online together):
+
+```json
+{"type": "names", "names": [{"id": "<32 hex characters>", "name": "Pixel 8"}, ...]}
+```
+
+- The list leaves out the recipient and devices without a known name; nothing is sent when it is empty. Each `name` follows the Device name rules (`protocol.md` section 3).
+- The receiver keeps a name only for a device it trusts that has **no name yet**. A Device name envelope from the device itself always replaces it, and a `names` packet never replaces a name. Entries for the receiver, for the sender, for an unknown device, or with an invalid id or name are ignored.
+
 `state.request` `{}` asks the receiver to send again its capabilities and current state packets. A device sends it to each trusted device after it (re)connects to the relay.
 
 ## 3. Status: battery, connectivity, ring, ping

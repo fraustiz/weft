@@ -44,9 +44,9 @@ use crate::features::{Features, Implemented, Settings, UserCommand};
 use crate::input::Input;
 use crate::media::{Cover, Covers, LocalPlayer};
 use crate::packets::{
-    self, Battery, Call, Capabilities, Connectivity, FileOffer, MediaAction, Notification, Packet,
-    Parsed, Player, RejectReason, SmsMessagesRequest, SmsSend, Volume, VolumeSet, is_shareable_url,
-    parse_transfer_id, transfer_id,
+    self, Battery, Call, Capabilities, Connectivity, FileOffer, KnownName, MediaAction,
+    Notification, Packet, Parsed, Player, RejectReason, SmsMessagesRequest, SmsSend, Volume,
+    VolumeSet, is_shareable_url, parse_transfer_id, transfer_id,
 };
 use crate::sms::{self, OutgoingSms, SendState, Sms};
 use crate::sync::Pause;
@@ -1585,6 +1585,18 @@ impl Worker {
         session.send_name_to(to).await?;
         let packet = Packet::Capabilities(self.capabilities_for(&to));
         self.send(session, to, &packet).await?;
+        // The names of the others, for a member that never heard from them.
+        let names: Vec<KnownName> = session
+            .names_for(&to)
+            .into_iter()
+            .map(|(id, name)| KnownName {
+                id: weft_cli::hex(&id),
+                name,
+            })
+            .collect();
+        if !names.is_empty() {
+            self.send(session, to, &Packet::Names { names }).await?;
+        }
         if let Some(lan) = &self.lan {
             let (port, addrs) = lan.endpoints();
             // Endpoints and capabilities use the relay so a stale LAN route
@@ -1770,6 +1782,20 @@ impl Worker {
         let features = self.view.features;
         let now = Instant::now();
         match packet {
+            Packet::Names { names } => {
+                let names: Vec<([u8; 16], String)> = names
+                    .into_iter()
+                    .filter_map(|known| Some((weft_cli::unhex(&known.id)?, known.name)))
+                    .collect();
+                match session.learn_names(from, &names) {
+                    Ok(0) => {}
+                    Ok(saved) => {
+                        tracing::info!(from = %short_id(&from), saved, "names of other members received");
+                        describe(&mut self.view, session.state());
+                    }
+                    Err(err) => tracing::warn!(error = %err, "saving names failed"),
+                }
+            }
             Packet::LanEndpoints { port, addrs } => {
                 if let Some(lan) = &mut self.lan {
                     lan.connect(from, port, &addrs);

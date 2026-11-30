@@ -213,6 +213,14 @@ class NamesTest {
         return seal(header, plaintext, sessionKeys(from, local.deviceId, local.kxPublicKey).tx)
     }
 
+    @Test
+    fun namesGivenByAMemberNeverReplaceAnnouncedOnes() {
+        val state = DeviceState().trust(laptop.keys()).trust(desktop.keys()).withDeviceName(desktop.hex(), "Announced")
+        val next = state.adoptNames(listOf(laptop.hex() to "Given", desktop.hex() to "Stale"))
+        assertEquals("Given", next.device(laptop.hex())?.name)
+        assertEquals("Announced", next.device(desktop.hex())?.name)
+    }
+
     private fun deviceIds() = core.repository.state.value.devices.map { it.deviceIdHex }
 
     private fun Identity.keys() = PeerKeys(signPublicKey, kxPublicKey)

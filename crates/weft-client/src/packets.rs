@@ -149,6 +149,16 @@ pub enum Packet {
         #[serde(default)]
         addrs: Vec<String>,
     },
+    #[serde(rename = "names")]
+    Names { names: Vec<KnownName> },
+}
+
+/// A name the sender knows for another member of the group (`names`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownName {
+    /// The device id, 32 hex characters.
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -774,6 +784,7 @@ const KNOWN: &[&str] = &[
     "clipboard.image.offer",
     "clipboard.image.accept",
     "lan.endpoints",
+    "names",
 ];
 
 pub fn parse(json: &str) -> Parsed {
@@ -1411,5 +1422,14 @@ mod tests {
         };
         assert_eq!(lan.kind(), "lan.endpoints");
         assert_eq!(parse(&lan.to_json()), Parsed::Known(lan));
+
+        let names = Packet::Names {
+            names: vec![KnownName {
+                id: "ab".repeat(16),
+                name: "Pixel 8".into(),
+            }],
+        };
+        assert_eq!(names.kind(), "names");
+        assert_eq!(parse(&names.to_json()), Parsed::Known(names));
     }
 }
