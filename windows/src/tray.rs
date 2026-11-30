@@ -60,9 +60,8 @@ const WM_REMOTE_IMAGE: u32 = WM_APP + 7;
 
 const CLASS_NAME: &str = "WeftTray";
 const ICON_ID: u32 = 1;
-/// The tray icon resource of the executable (the mark alone), set by the
-/// build script.
-const ICON_RESOURCE: usize = 2;
+/// The icon resource of the executable, set by the build script.
+const ICON_RESOURCE: usize = 1;
 const MENU_OPEN: usize = 1;
 const MENU_PAUSE: usize = 2;
 const MENU_UPDATE: usize = 3;
@@ -306,7 +305,7 @@ impl Tray {
             };
             let mut data = self.icon_data();
             data.uFlags = NIF_INFO;
-            // The tray icon, at the size the notification asks for.
+            // The app's icon, at the size the notification asks for.
             data.dwInfoFlags = NIIF_USER;
             data.hBalloonIcon = self.icon;
             // The last slot of each stays 0: texts are cut to fit.

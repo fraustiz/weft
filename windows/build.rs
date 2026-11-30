@@ -11,23 +11,20 @@ use std::path::{Path, PathBuf};
 
 use resvg::{tiny_skia, usvg};
 
-const SOURCE: &str = "../brand/final/weft-icon-dark.svg";
-/// The mark alone, for the notification area: no tile, cropped to its
-/// edges and painted in the brand orange.
-const TRAY_SOURCE: &str = "../brand/final/weft-mark.svg";
-const TRAY_COLOR: &str = "#F26A21";
-/// The notification area's small icon at 100 to 400 % display scale.
-const TRAY_SIZES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
+/// The mark alone, everywhere (Explorer, the windows, the taskbar, the
+/// notification area, toasts): no tile, cropped to its edges and painted in
+/// the brand orange.
+const SOURCE: &str = "../brand/final/weft-mark.svg";
+const COLOR: &str = "#F26A21";
 /// Where the copyright line of the version resource comes from.
 const LICENSE: &str = "../LICENSE";
 /// The sizes Windows picks from, for the notification area, the taskbar
 /// and Explorer at the usual display scales.
-const SIZES: [u32; 6] = [16, 20, 24, 32, 48, 256];
+const SIZES: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={SOURCE}");
-    println!("cargo:rerun-if-changed={TRAY_SOURCE}");
     println!("cargo:rerun-if-changed={LICENSE}");
     println!("cargo:rerun-if-env-changed=WEFT_VERSION");
     println!("cargo:rerun-if-env-changed=WEFT_VERSION_CODE");
@@ -56,18 +53,12 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("set by cargo"));
     let icon = out_dir.join("weft.ico");
     write_icon(&icon, &out_dir.join("weft.png"));
-    let tray = out_dir.join("weft-tray.ico");
-    write_tray_icon(&tray);
 
-    // Resource 1 is the icon Explorer and the windows show, 2 the one the
+    // Resource 1 is the icon Explorer and the windows show, and the one the
     // tray loads.
     let script = out_dir.join("weft.rc");
-    let rc_path = |path: &Path| path.to_string_lossy().replace('\\', "/");
-    let mut rc = format!(
-        "1 ICON \"{}\"\n2 ICON \"{}\"\n\n",
-        rc_path(&icon),
-        rc_path(&tray)
-    );
+    let icon_path = icon.to_string_lossy().replace('\\', "/");
+    let mut rc = format!("1 ICON \"{icon_path}\"\n\n");
     rc.push_str(&version_info(&version_name, version_code));
     fs::write(&script, rc).expect("writing the resource script");
     embed_resource::compile(&script, embed_resource::NONE)
@@ -169,19 +160,38 @@ fn rc_string(text: &str) -> String {
         .collect()
 }
 
-/// Writes the icon to `path`, and its largest image as a PNG to `png`.
+/// Writes the icon to `path`, and its largest image as a PNG to `png`: the
+/// mark scaled so that its longer side fills the image, centred, on a
+/// transparent background.
 fn write_icon(path: &Path, png: &Path) {
-    let svg = fs::read(SOURCE).expect("reading the brand icon");
-    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("parsing the SVG");
+    let svg = fs::read_to_string(SOURCE)
+        .expect("reading the brand mark")
+        .replace("currentColor", COLOR);
+    let tree =
+        usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()).expect("parsing the SVG");
+    let bounds = tree
+        .root()
+        .abs_bounding_box()
+        .expect("the mark draws something");
+    let side = bounds.width().max(bounds.height());
+    let (center_x, center_y) = (
+        bounds.x() + bounds.width() / 2.0,
+        bounds.y() + bounds.height() / 2.0,
+    );
     let mut directory = ico::IconDir::new(ico::ResourceType::Icon);
     for size in SIZES {
         let mut pixmap = tiny_skia::Pixmap::new(size, size).expect("a non-empty image");
-        let scale = size as f32 / tree.size().width();
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(scale, scale),
-            &mut pixmap.as_mut(),
+        let scale = size as f32 / side;
+        let half = size as f32 / 2.0;
+        let transform = tiny_skia::Transform::from_row(
+            scale,
+            0.0,
+            0.0,
+            scale,
+            half - center_x * scale,
+            half - center_y * scale,
         );
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
         let image = icon_image(&pixmap);
         // PNG for the large image, as Windows expects; bitmaps for the
         // small ones, which every icon reader understands.
@@ -198,44 +208,6 @@ fn write_icon(path: &Path, png: &Path) {
     }
     let file = File::create(path).expect("creating the icon file");
     directory.write(file).expect("writing the icon file");
-}
-
-/// Writes the tray icon to `path`: the mark scaled so that its longer side
-/// fills the image, centred, on a transparent background.
-fn write_tray_icon(path: &Path) {
-    let svg = fs::read_to_string(TRAY_SOURCE)
-        .expect("reading the brand mark")
-        .replace("currentColor", TRAY_COLOR);
-    let tree =
-        usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()).expect("parsing the SVG");
-    let bounds = tree
-        .root()
-        .abs_bounding_box()
-        .expect("the mark draws something");
-    let side = bounds.width().max(bounds.height());
-    let (center_x, center_y) = (
-        bounds.x() + bounds.width() / 2.0,
-        bounds.y() + bounds.height() / 2.0,
-    );
-    let mut directory = ico::IconDir::new(ico::ResourceType::Icon);
-    for size in TRAY_SIZES {
-        let mut pixmap = tiny_skia::Pixmap::new(size, size).expect("a non-empty image");
-        let scale = size as f32 / side;
-        let half = size as f32 / 2.0;
-        let transform = tiny_skia::Transform::from_row(
-            scale,
-            0.0,
-            0.0,
-            scale,
-            half - center_x * scale,
-            half - center_y * scale,
-        );
-        resvg::render(&tree, transform, &mut pixmap.as_mut());
-        let entry = ico::IconDirEntry::encode_as_bmp(&icon_image(&pixmap));
-        directory.add_entry(entry.expect("encoding the icon"));
-    }
-    let file = File::create(path).expect("creating the tray icon file");
-    directory.write(file).expect("writing the tray icon file");
 }
 
 /// A rendered image as an icon image. The renderer works with premultiplied
