@@ -2087,6 +2087,14 @@ mod tests {
         while !matches!(snap.state, UpdateState::Available(_)) {
             snap = updater.wait_newer(snap.generation).unwrap();
         }
+        // The check is still busy for a moment after it publishes, and an
+        // install asked meanwhile is ignored.
+        for _ in 0..500 {
+            if !updater.busy.load(Ordering::Acquire) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         updater.install_into(bare_exe.clone());
         while !matches!(
             snap.state,
