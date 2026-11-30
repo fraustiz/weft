@@ -222,12 +222,14 @@ async fn execute(cli: Cli) -> Result<(), String> {
                     serde_json::json!({
                         "service_file": paths.service_file,
                         "desktop_file": paths.desktop_file,
+                        "icon_file": paths.icon_file,
                         "enabled": enable,
                     })
                 );
             } else {
                 println!("Wrote {}", paths.service_file.display());
                 println!("Wrote {}", paths.desktop_file.display());
+                println!("Wrote {}", paths.icon_file.display());
                 if enable {
                     println!("Enabled and started weft-desktop.service");
                 } else {

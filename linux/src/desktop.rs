@@ -1,6 +1,6 @@
-//! Installs the `systemd --user` service (`weft-desktop.service`) and XDG
-//! desktop entry (`weft-desktop.desktop`), enabling the unit only when
-//! `--enable` is passed.
+//! Installs the `systemd --user` service (`weft-desktop.service`), the XDG
+//! desktop entry (`weft-desktop.desktop`) and its icon (`weft-desktop.svg`),
+//! enabling the unit only when `--enable` is passed.
 
 use std::fs;
 use std::io;
@@ -13,6 +13,22 @@ use crate::runner::Runner;
 pub struct DesktopPaths {
     pub service_file: PathBuf,
     pub desktop_file: PathBuf,
+    pub icon_file: PathBuf,
+}
+
+/// The brand mark, as every platform's app icon shows it.
+const MARK: &str = include_str!("../../brand/final/weft-mark.svg");
+
+/// The desktop entry's icon: the mark alone in the brand orange, its view
+/// box cropped to the mark's edges (x 14 to 80, y 19.4 to 88) and made
+/// square around them, on a transparent background.
+pub fn render_icon() -> String {
+    MARK.replacen(
+        "viewBox=\"0 0 100 100\"",
+        "viewBox=\"12.7 19.4 68.6 68.6\"",
+        1,
+    )
+    .replace("currentColor", "#F26A21")
 }
 
 impl DesktopPaths {
@@ -36,6 +52,12 @@ impl DesktopPaths {
                 .join("user")
                 .join("weft-desktop.service"),
             desktop_file: data_home.join("applications").join("weft-desktop.desktop"),
+            icon_file: data_home
+                .join("icons")
+                .join("hicolor")
+                .join("scalable")
+                .join("apps")
+                .join("weft-desktop.svg"),
         }
     }
 }
@@ -76,13 +98,14 @@ Name=Weft\n\
 GenericName=Device Sync\n\
 Comment=Share clipboard, files, and notifications across your devices\n\
 Exec={exec} daemon\n\
+Icon=weft-desktop\n\
 Terminal=false\n\
 Categories=Utility;Network;\n\
 StartupNotify=false\n"
     )
 }
 
-/// Writes `weft-desktop.service` and `weft-desktop.desktop`, and optionally
+/// Writes `weft-desktop.service`, `weft-desktop.desktop` and its icon, and optionally
 /// reloads & enables the user unit via `systemctl --user` when `enable` is true.
 pub fn install_desktop(
     paths: &DesktopPaths,
@@ -93,11 +116,14 @@ pub fn install_desktop(
     if let Some(parent) = paths.service_file.parent() {
         fs::create_dir_all(parent)?;
     }
-    if let Some(parent) = paths.desktop_file.parent() {
-        fs::create_dir_all(parent)?;
+    for file in [&paths.service_file, &paths.desktop_file, &paths.icon_file] {
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
     }
     fs::write(&paths.service_file, render_systemd_unit(exe))?;
     fs::write(&paths.desktop_file, render_desktop_entry(exe))?;
+    fs::write(&paths.icon_file, render_icon())?;
 
     if enable {
         let reload = runner.run("systemctl", &["--user", "daemon-reload"], None)?;
@@ -145,6 +171,15 @@ mod tests {
         assert!(unit.contains("ExecStart=\"/home/alice/.local/bin/weft-desktop\" daemon"));
         let desktop = fs::read_to_string(&paths.desktop_file).unwrap();
         assert!(desktop.contains("Exec=\"/home/alice/.local/bin/weft-desktop\" daemon"));
+        assert!(desktop.contains("\nIcon=weft-desktop\n"));
+        let icon = fs::read_to_string(&paths.icon_file).unwrap();
+        assert!(
+            paths
+                .icon_file
+                .ends_with("icons/hicolor/scalable/apps/weft-desktop.svg")
+        );
+        assert!(icon.contains("viewBox=\"12.7 19.4 68.6 68.6\""));
+        assert!(icon.contains("#F26A21") && !icon.contains("currentColor"));
 
         install_desktop(&paths, exe, true, &runner).unwrap();
         let calls = runner.calls();

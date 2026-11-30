@@ -27,6 +27,7 @@ weft-desktop install-desktop --enable
 Without `--enable`, `install-desktop` only writes:
 - `~/.config/systemd/user/weft-desktop.service`
 - `~/.local/share/applications/weft-desktop.desktop`
+- `~/.local/share/icons/hicolor/scalable/apps/weft-desktop.svg` (the icon the entry names)
 
 You can inspect logs or manage the daemon with `systemctl --user`:
 
