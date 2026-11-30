@@ -28,6 +28,7 @@ import fr.frohub.weft.protocol.encodeWelcome
 import fr.frohub.weft.protocol.open
 import fr.frohub.weft.protocol.sessionKeys
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -152,6 +153,17 @@ class WeftCore internal constructor(
     @Volatile
     private var serviceWanted = false
 
+    /** Present while the user has disconnected this phone (see [setOffline]). */
+    private val offlineFile = File(storageDir, OFFLINE_FILE)
+    private val _offline = MutableStateFlow(offlineFile.exists())
+
+    /**
+     * True while the user has disconnected this phone: it stays in its group, but the relay and
+     * the local network are closed, so nothing comes in or goes out until [setOffline] (false).
+     * Pairing still connects while it runs. Kept across restarts.
+     */
+    val offline: StateFlow<Boolean> = _offline.asStateFlow()
+
     /** Gets packets and file chunks (docs/features.md); set once by the application. */
     @Volatile
     var packetListener: PacketListener? = null
@@ -225,14 +237,29 @@ class WeftCore internal constructor(
         updateTarget()
     }
 
+    /** Disconnects this phone from its group without leaving it, or connects it again. */
+    fun setOffline(offline: Boolean) {
+        try {
+            if (offline) offlineFile.createNewFile() else offlineFile.delete()
+        } catch (e: IOException) {
+            Log.w(TAG, "could not save the offline switch: ${e.javaClass.simpleName}")
+        }
+        _offline.value = offline
+        Log.i(TAG, if (offline) "disconnected by the user" else "reconnected by the user")
+        updateTarget()
+    }
+
     @Synchronized
     private fun updateTarget() {
-        val url = heldUrl ?: if (serviceWanted) repository.state.value.relayUrl else null
+        val url = heldUrl ?: if (serviceWanted && !_offline.value) repository.state.value.relayUrl else null
         relay.connectTo(url)
     }
 
-    private suspend fun awaitConnected(timeout: Duration): Boolean =
-        withTimeoutOrNull(timeout) { relay.status.first { it == ConnectionStatus.Connected } } != null
+    private suspend fun awaitConnected(timeout: Duration): Boolean {
+        // Disconnected on purpose: fail at once rather than wait for nothing.
+        if (_offline.value && heldUrl == null) return relay.isConnected
+        return withTimeoutOrNull(timeout) { relay.status.first { it == ConnectionStatus.Connected } } != null
+    }
 
     /** Waits up to 10 s for the relay connection, as a send does. True once connected. */
     suspend fun awaitConnection(): Boolean = relay.isConnected || awaitConnected(CONNECT_WAIT)
@@ -628,6 +655,19 @@ class WeftCore internal constructor(
         return sender.sendEnvelope(deviceIds, Kind.DEVICE_NAME, plaintext)
     }
 
+    /**
+     * Sends each of [deviceIds] the names this phone knows for the other members, so a device
+     * that never heard from one of them still shows its name (docs/features.md, section 2).
+     */
+    suspend fun sendKnownNames(deviceIds: List<String>) {
+        if (!relay.isConnected) return
+        val known = repository.load().devices.mapNotNull { device -> device.name?.let { device.deviceIdHex to it } }
+        for (to in deviceIds) {
+            val packet = NameRules.packet(known, to) ?: continue
+            sendPacket(listOf(to), packet)
+        }
+    }
+
     // endregion
 
     // region Packets and file chunks (docs/features.md, section 1)
@@ -655,19 +695,6 @@ class WeftCore internal constructor(
     private suspend fun announceLan(deviceIds: List<String>) {
         val transport = lan ?: return
         val packet = JSONObject().put("type", "lan.endpoints").put("port", transport.port)
-    /**
-     * Sends each of [deviceIds] the names this phone knows for the other members, so a device
-     * that never heard from one of them still shows its name (docs/features.md, section 2).
-     */
-    suspend fun sendKnownNames(deviceIds: List<String>) {
-        if (!relay.isConnected) return
-        val known = repository.load().devices.mapNotNull { device -> device.name?.let { device.deviceIdHex to it } }
-        for (to in deviceIds) {
-            val packet = NameRules.packet(known, to) ?: continue
-            sendPacket(listOf(to), packet)
-        }
-    }
-
             .put("addrs", JSONArray(transport.addresses())).toString().toByteArray(Charsets.UTF_8)
         // Always use the relay: an old direct route may belong to a restarted peer.
         sender.sendEnvelope(deviceIds, Kind.PACKET, packet, allowDirect = false)
@@ -766,6 +793,9 @@ class WeftCore internal constructor(
                 val packet = runCatching { JSONObject(event.plaintext.toString(Charsets.UTF_8)) }.getOrNull()
                 if (packet?.optString("type") == "lan.endpoints") {
                     LanRules.endpoints(packet)?.let { (port, addrs) -> lan?.connect(senderHex, port, addrs) }
+                } else if (packet?.optString("type") == NameRules.TYPE) {
+                    val names = NameRules.parse(packet, senderHex, local.deviceId.toHex())
+                    if (names.isNotEmpty()) repository.update { state -> state.adoptNames(names) to Unit }
                 } else {
                     // Like Rust's send_capabilities: reconnecting peers need our current port.
                     // Endpoints themselves never trigger a reply, avoiding announcement loops.
@@ -793,9 +823,6 @@ class WeftCore internal constructor(
             return
         }
         if (!pending.result.complete(JoinOutcome.Welcome(header, decodeWelcome(plaintext)))) return
-                } else if (packet?.optString("type") == NameRules.TYPE) {
-                    val names = NameRules.parse(packet, senderHex, local.deviceId.toHex())
-                    if (names.isNotEmpty()) repository.update { state -> state.adoptNames(names) to Unit }
         // What the owner sends right after the Welcome (its name) is only accepted from a
         // trusted device: hold the next frames until the join has saved the group.
         if (withTimeoutOrNull(SETTLE_WAIT) { pending.settled.await() } == null) {
@@ -880,6 +907,7 @@ class WeftCore internal constructor(
         private const val TAG = "Weft"
         private const val STATE_FILE = "state.json"
         private const val SEEDS_FILE = "identity.bin"
+        private const val OFFLINE_FILE = "offline"
         private const val CLIP_LABEL = "Weft"
         /** How long a joining device waits for the Welcome envelope. */
         val JOIN_TIMEOUT: Duration = 30.seconds

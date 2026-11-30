@@ -66,6 +66,7 @@ fun WeftApp(
     val joinState by model.joinState.collectAsStateWithLifecycle()
     val inviteState by model.inviteState.collectAsStateWithLifecycle()
     val name by model.name.collectAsStateWithLifecycle()
+    val offline by model.offline.collectAsStateWithLifecycle()
     val peers by model.peers.collectAsStateWithLifecycle()
     val features by model.features.collectAsStateWithLifecycle()
     val excludedApps by model.excludedApps.collectAsStateWithLifecycle()
@@ -228,6 +229,8 @@ fun WeftApp(
                 onAddTile = onAddTile,
                 onRename = { renaming = true },
                 onSettings = { route = Route.SETTINGS },
+                offline = offline,
+                onSetOffline = model::setOffline,
             )
         }
     }

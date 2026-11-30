@@ -173,6 +173,11 @@
     <string name="notification_channel">Connexion</string>
     <string name="notification_connected">Connecté</string>
     <string name="notification_reconnecting">Reconnexion…</string>
+    <string name="notification_offline">Déconnecté : rien n’est envoyé ni reçu</string>
+    <string name="action_disconnect">Se déconnecter</string>
+    <string name="action_connect">Se reconnecter</string>
+    <string name="status_offline">Déconnecté</string>
+    <string name="status_offline_detail">Rien n’est envoyé ni reçu. Vous restez dans le groupe.</string>
 
     <!-- Fonctions (docs/features.md) : réglages. -->
     <string name="settings_title">Réglages</string>

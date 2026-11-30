@@ -33,6 +33,12 @@ interface WeftModel {
     /** This phone's own name, as the other devices see it. */
     val name: StateFlow<String>
 
+    /** True while the user has disconnected this phone from its group, without leaving it. */
+    val offline: StateFlow<Boolean> get() = ONLINE
+
+    /** Disconnects this phone from its group without leaving it, or connects it again. */
+    fun setOffline(offline: Boolean) = Unit
+
     fun startJoin(code: String)
 
     fun clearJoin()
@@ -108,6 +114,9 @@ class CoreModel(private val core: WeftCore, private val featureHub: Features) : 
     override val lastSent: StateFlow<LastSent?> get() = core.sender.lastSent
     override val joinState: StateFlow<JoinState> get() = core.joinState
     override val name: StateFlow<String> get() = core.name
+    override val offline: StateFlow<Boolean> get() = core.offline
+
+    override fun setOffline(offline: Boolean) = core.setOffline(offline)
 
     override fun startJoin(code: String) = core.startJoin(code)
 
@@ -156,3 +165,6 @@ class CoreModel(private val core: WeftCore, private val featureHub: Features) : 
 
     override fun setMediaControls(on: Boolean) = featureHub.settings.setMediaControls(on)
 }
+
+/** The default of [WeftModel.offline]: always connected. */
+private val ONLINE: StateFlow<Boolean> = MutableStateFlow(false)

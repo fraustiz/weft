@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -85,6 +86,8 @@ fun MainScreen(
     onRename: () -> Unit = {},
     onSettings: () -> Unit = {},
     onAddDevice: () -> Unit = onPair,
+    offline: Boolean = false,
+    onSetOffline: (Boolean) -> Unit = {},
 ) {
     val paired = !devices.isNullOrEmpty()
     Scaffold(
@@ -116,7 +119,7 @@ fun MainScreen(
             when {
                 devices == null -> Unit
                 devices.isEmpty() -> NotPaired(onPair)
-                else -> Paired(status, devices, lastSent, onSendClipboard, onOpenDevice, onAddDevice, onAddTile)
+                else -> Paired(status, offline, onSetOffline, devices, lastSent, onSendClipboard, onOpenDevice, onAddDevice, onAddTile)
             }
         }
     }
@@ -230,6 +233,8 @@ private fun Step(number: Int, content: @Composable () -> Unit) {
 @Composable
 private fun Paired(
     status: ConnectionStatus,
+    offline: Boolean,
+    onSetOffline: (Boolean) -> Unit,
     devices: List<Device>,
     lastSent: LastSent?,
     onSendClipboard: () -> Unit,
@@ -237,10 +242,11 @@ private fun Paired(
     onAddDevice: () -> Unit,
     onAddTile: (() -> Unit)?,
 ) {
-    StatusCard(status, devices.size)
+    StatusCard(status, devices.size, offline, onSetOffline)
     Spacer(Modifier.height(24.dp))
     Button(
         onClick = onSendClipboard,
+        enabled = !offline,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp),
@@ -275,9 +281,16 @@ private fun Paired(
 /**
  * Connection state in words, with the pixel as a reminder. A failed attempt is followed by a
  * new one after a backoff, so an error reads "Reconnecting…" with its reason until it connects.
+ * Ends with the button that disconnects this phone from its group without leaving it, or
+ * reconnects it.
  */
 @Composable
-private fun StatusCard(status: ConnectionStatus, deviceCount: Int) {
+private fun StatusCard(
+    status: ConnectionStatus,
+    deviceCount: Int,
+    offline: Boolean,
+    onSetOffline: (Boolean) -> Unit,
+) {
     // The last failure, kept while the next attempt is under way.
     var lastProblem by remember { mutableStateOf<ConnectionProblem?>(null) }
     when (status) {
@@ -287,12 +300,15 @@ private fun StatusCard(status: ConnectionStatus, deviceCount: Int) {
     }
     val problem = lastProblem
     val (tone, title) = when {
+        offline -> StatusTone.OFF to stringResource(R.string.status_offline)
         status == ConnectionStatus.Connected -> StatusTone.GOOD to stringResource(R.string.status_connected)
         status == ConnectionStatus.Disconnected -> StatusTone.OFF to stringResource(R.string.status_disconnected)
         problem != null -> StatusTone.ERROR to stringResource(R.string.status_reconnecting)
         else -> StatusTone.PENDING to stringResource(R.string.status_connecting)
     }
-    val detail = if (problem != null && status != ConnectionStatus.Connected) {
+    val detail = if (offline) {
+        stringResource(R.string.status_offline_detail)
+    } else if (problem != null && status != ConnectionStatus.Connected) {
         stringResource(R.string.status_retrying, stringResource(problem.label))
     } else {
         pluralStringResource(R.plurals.paired_devices, deviceCount, deviceCount)
@@ -310,6 +326,14 @@ private fun StatusCard(status: ConnectionStatus, deviceCount: Int) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(
+                    onClick = { onSetOffline(!offline) },
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .testTag(OFFLINE_SWITCH),
+                ) {
+                    Text(stringResource(if (offline) R.string.action_connect else R.string.action_disconnect))
+                }
             }
         }
     }
@@ -448,6 +472,7 @@ private fun TileHintCard(onAddTile: (() -> Unit)?) {
 /** Test tags. */
 const val PAIR_BUTTON = "pair_button"
 const val STATUS_CARD = "status_card"
+const val OFFLINE_SWITCH = "offline_switch"
 const val DEVICE_ROW_PREFIX = "device_"
 const val SETTINGS_MENU_ITEM = "settings_menu_item"
 const val ADD_DEVICE_ROW = "add_device_row"
