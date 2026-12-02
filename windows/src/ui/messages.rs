@@ -104,8 +104,24 @@ fn conversation_row(conversation: &Conversation, context: &ViewContext<Weft>) ->
         )
 }
 
-/// The conversations, newest first.
-fn list(name: &str, sms: &Sms, context: &ViewContext<Weft>) -> View {
+/// The search box above the conversations.
+fn search_box(view: &MessagesView, context: &ViewContext<Weft>) -> View {
+    TextBox::new()
+        .text(view.search.clone())
+        .placeholder_text(t(
+            "Search names, numbers and messages",
+            "Rechercher un nom, un numéro ou un message",
+        ))
+        .automation_name(t(
+            "Search conversations",
+            "Rechercher dans les conversations",
+        ))
+        .on_text_changed(context.callback(Message::SmsSearchEdited))
+        .into()
+}
+
+/// The conversations, newest first, those the search keeps.
+fn list(name: &str, sms: &Sms, view: &MessagesView, context: &ViewContext<Weft>) -> View {
     let mut views = vec![
         header(
             t("Messages", "Messages").to_owned(),
@@ -128,8 +144,10 @@ fn list(name: &str, sms: &Sms, context: &ViewContext<Weft>) -> View {
             views.push(secondary(t("No conversations", "Aucune conversation")).into())
         }
         Some(conversations) => {
+            views.push(search_box(view, context));
             let rows: Vec<KeyedView> = conversations
                 .iter()
+                .filter(|conversation| sms::matches_search(conversation, &view.search))
                 .map(|conversation| {
                     KeyedView::new(
                         conversation.thread.to_string(),
@@ -137,6 +155,16 @@ fn list(name: &str, sms: &Sms, context: &ViewContext<Weft>) -> View {
                     )
                 })
                 .collect();
+            if rows.is_empty() {
+                views.push(
+                    secondary(t(
+                        "No conversation matches. Only the phone's 100 newest are searched",
+                        "Aucune conversation ne correspond. Seules les 100 plus récentes du téléphone sont parcourues",
+                    ))
+                    .into(),
+                );
+                return column(16.0, views);
+            }
             views.push(
                 Border::new()
                     .background(ThemeBrush::CardBackground)
@@ -452,6 +480,6 @@ pub fn view(weft: &Weft, view: &MessagesView, context: &mut ViewContext<Weft>) -
     match &view.open {
         Some(open) => thread(weft, view, open, &sms, context),
         None if view.composing => new_message(weft, view, &name, &sms, context),
-        None => list(&name, &sms, context),
+        None => list(&name, &sms, view, context),
     }
 }
