@@ -259,6 +259,56 @@ pub fn recipient(contacts: &[Contact], text: &str) -> Option<String> {
     looks_like_number.then(|| text.to_owned())
 }
 
+/// Whether a conversation shows for what was typed in the search box:
+/// a blank search keeps them all; otherwise the words must appear in its
+/// names, numbers or last message, without regard to case or accents, or
+/// the digits typed in one of its numbers (`06 12` finds `+33 6 12…`).
+pub fn matches_search(conversation: &Conversation, query: &str) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    let wanted = fold(query);
+    let text = conversation
+        .names
+        .iter()
+        .flatten()
+        .chain(&conversation.addresses)
+        .chain(&conversation.snippet);
+    if text.into_iter().any(|text| fold(text).contains(&wanted)) {
+        return true;
+    }
+    let typed = digits(query);
+    let typed = typed.trim_start_matches('+').trim_start_matches('0');
+    let dialled = !typed.is_empty()
+        && digits(query).len() * 2 >= query.chars().filter(|c| !c.is_whitespace()).count();
+    dialled
+        && conversation
+            .addresses
+            .iter()
+            .any(|address| digits(address).contains(typed))
+}
+
+/// Lower case without the accents of French and its neighbours, so
+/// `Hélène` and `helene` compare equal.
+fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            '’' => '\'',
+            other => other,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,5 +476,49 @@ mod tests {
         assert_eq!(sms.outbox.len(), OUTBOX_KEPT);
         assert_eq!(sms.outbox[0].request_id, "0");
         assert_eq!(sms.outbox[1].request_id, "4");
+    }
+
+    fn conversation(addresses: &[&str], names: &[Option<&str>], snippet: &str) -> Conversation {
+        Conversation {
+            thread: 1,
+            addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
+            names: names.iter().map(|n| n.map(str::to_owned)).collect(),
+            snippet: Some(snippet.to_owned()),
+            ..Conversation::default()
+        }
+    }
+
+    #[test]
+    fn a_blank_search_keeps_every_conversation() {
+        let found = conversation(&["+33 6 12 34 56 78"], &[None], "Salut");
+        assert!(matches_search(&found, ""));
+        assert!(matches_search(&found, "   "));
+    }
+
+    #[test]
+    fn a_search_finds_a_name_without_case_or_accents() {
+        let found = conversation(&["+33 6 12 34 56 78"], &[Some("Hélène Durand")], "À demain");
+        assert!(matches_search(&found, "helene"));
+        assert!(matches_search(&found, "DURAND"));
+        assert!(matches_search(&found, "a demain"));
+        assert!(!matches_search(&found, "martin"));
+    }
+
+    #[test]
+    fn a_search_finds_a_number_however_it_is_written() {
+        let found = conversation(&["+33 6 12 34 56 78"], &[Some("Léa")], "ok");
+        assert!(matches_search(&found, "06 12 34"));
+        assert!(matches_search(&found, "0612345678"));
+        assert!(matches_search(&found, "+33612"));
+        assert!(matches_search(&found, "56 78"));
+        assert!(!matches_search(&found, "07 12"));
+    }
+
+    #[test]
+    fn a_word_with_digits_is_searched_as_text() {
+        let found = conversation(&["36179"], &[None], "Code 4521 pour Orange");
+        assert!(matches_search(&found, "code 4521"));
+        assert!(matches_search(&found, "36179"));
+        assert!(!matches_search(&found, "code 9999"));
     }
 }

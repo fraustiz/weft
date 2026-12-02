@@ -138,6 +138,8 @@ pub enum Message {
     StartConversation,
     RecipientEdited(String),
     SmsDraftEdited(String),
+    /// The search box above the conversations changed to this text.
+    SmsSearchEdited(String),
     SendSms,
     /// The device shown may control this computer, or not.
     SetControl(bool),
@@ -172,6 +174,9 @@ pub struct MessagesView {
     pub recipient: String,
     /// The text of the reply box.
     pub draft: String,
+    /// What the conversations are filtered by; kept while a thread is
+    /// open, so going back finds the same list.
+    pub search: String,
 }
 
 /// A thread shown: its id once the phone has one (a new conversation has
@@ -945,6 +950,7 @@ impl Component for Weft {
                         composing: false,
                         recipient: String::new(),
                         draft: String::new(),
+                        search: String::new(),
                     });
                 }
             }
@@ -1021,6 +1027,11 @@ impl Component for Weft {
             Message::SmsDraftEdited(text) => {
                 if let Some(view) = &mut self.messages {
                     view.draft = text;
+                }
+            }
+            Message::SmsSearchEdited(text) => {
+                if let Some(view) = &mut self.messages {
+                    view.search = text;
                 }
             }
             Message::SendSms => self.send_sms(),
