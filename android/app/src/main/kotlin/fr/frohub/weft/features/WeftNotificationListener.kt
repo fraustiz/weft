@@ -1,5 +1,6 @@
 package fr.frohub.weft.features
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
@@ -7,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -20,8 +22,8 @@ import fr.frohub.weft.weft
  * Reads the notifications of this phone for the computers (docs/features.md, section 5), and acts
  * on them for them: dismiss, an action, an inline reply. Bound by Android once the user lets Weft
  * read notifications in the system settings; the same permission gives the media sessions
- * ([MediaWatcher]). What Android hides from listeners (one-time codes from Android 15) stays
- * hidden: Weft sends what it is given.
+ * ([MediaWatcher]). A notification whose content Android hides from listeners (one-time codes
+ * from Android 15) is not sent at all.
  */
 class WeftNotificationListener : NotificationListenerService() {
     private val labels = HashMap<String, String>()
@@ -97,7 +99,9 @@ class WeftNotificationListener : NotificationListenerService() {
         val notification = sbn.notification
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG) ?: extras.getCharSequence(Notification.EXTRA_TITLE)
-        val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+        val plainText = extras.getCharSequence(Notification.EXTRA_TEXT)
+        val text = bigText ?: plainText
         // Actions that need a choice from a list (no free text) cannot be done from a label alone.
         val actions = notification.actions.orEmpty().mapNotNull { action ->
             val label = action.title?.toString() ?: return@mapNotNull null
@@ -118,6 +122,7 @@ class WeftNotificationListener : NotificationListenerService() {
             groupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0,
             clearable = sbn.isClearable,
             actions = actions,
+            redacted = isRedacted(redactedMessage(), plainText, bigText),
         )
     }
 
@@ -127,6 +132,28 @@ class WeftNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val TAG = "WeftNotifications"
+
+        private val redactedMessageId: Int by lazy(::findRedactedMessage)
+
+        /**
+         * The id of Android's "Sensitive notification content hidden" string; 0 where it has none.
+         * Looked up by name: it is not part of the public API.
+         */
+        @SuppressLint("DiscouragedApi")
+        private fun findRedactedMessage(): Int = try {
+            Resources.getSystem().getIdentifier("redacted_notification_message", "string", "android")
+        } catch (_: RuntimeException) {
+            0
+        }
+
+        /** Read each time rather than kept: it follows the phone's language. */
+        private fun redactedMessage(): String? = redactedMessageId.takeIf { it != 0 }?.let {
+            try {
+                Resources.getSystem().getString(it)
+            } catch (_: Resources.NotFoundException) {
+                null
+            }
+        }
 
         fun component(context: Context) = ComponentName(context, WeftNotificationListener::class.java)
 

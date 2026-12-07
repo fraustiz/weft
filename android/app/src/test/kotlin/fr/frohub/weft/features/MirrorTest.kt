@@ -18,7 +18,8 @@ class MirrorTest {
         ongoing: Boolean = false,
         groupSummary: Boolean = false,
         actions: List<PostedAction> = emptyList(),
-    ) = PostedNotification(key, packageName, "Chat", title, text, 1_000, ongoing, groupSummary, clearable = true, actions = actions)
+        redacted: Boolean = false,
+    ) = PostedNotification(key, packageName, "Chat", title, text, 1_000, ongoing, groupSummary, clearable = true, actions = actions, redacted = redacted)
 
     // region Notifications
 
@@ -91,6 +92,29 @@ class MirrorTest {
         assertTrue(all.all { it.silent })
         // They now count as sent: a removal is told.
         assertEquals(Packet.NotificationRemoved("k3"), mirror.removed("k3"))
+    }
+
+    @Test
+    fun redactedTextIsToldApartFromTheSystemString() {
+        val hidden = "Sensitive notification content hidden"
+        assertTrue(isRedacted(hidden, hidden, null))
+        // The big text alone, and padding around it.
+        assertTrue(isRedacted(hidden, "Your code is 123456", " $hidden\n"))
+        assertTrue(isRedacted("Le contenu sensible de la notification a été masqué", "Le contenu sensible de la notification a été masqué", null))
+        assertFalse(isRedacted(hidden, "Your code is 123456", null))
+        assertFalse(isRedacted(hidden, null, null))
+        // An Android without the string, or with a blank one, redacts nothing.
+        assertFalse(isRedacted(null, hidden, null))
+        assertFalse(isRedacted(" ", " ", null))
+    }
+
+    @Test
+    fun redactedOnesStayAndAnUpdateThatRedactsRemovesIt() {
+        val mirror = NotificationMirror(own)
+        assertNull(mirror.posted(posted(key = "otp", redacted = true), emptySet()))
+        assertTrue(mirror.all(listOf(posted(key = "otp", redacted = true)), emptySet()).isEmpty())
+        mirror.posted(posted(), emptySet())
+        assertEquals(Packet.NotificationRemoved("0|com.chat|7|null|10001"), mirror.posted(posted(redacted = true), emptySet()))
     }
 
     @Test
