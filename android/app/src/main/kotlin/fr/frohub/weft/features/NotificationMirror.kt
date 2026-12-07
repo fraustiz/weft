@@ -15,6 +15,8 @@ data class PostedNotification(
     val groupSummary: Boolean,
     val clearable: Boolean,
     val actions: List<PostedAction>,
+    /** Android hid its content from Weft ([isRedacted]). */
+    val redacted: Boolean = false,
 )
 
 /**
@@ -25,10 +27,14 @@ data class PostedNotification(
 class NotificationMirror(private val ownPackage: String) {
     private val sent = HashMap<String, Packet.Notification>()
 
-    /** Weft's own, ongoing, group summaries, excluded apps and empty ones stay on the phone. */
+    /**
+     * Weft's own, ongoing, group summaries, excluded apps, empty ones and those whose content
+     * Android hid stay on the phone.
+     */
     fun mirrors(posted: PostedNotification, excluded: Set<String>): Boolean =
         posted.packageName != ownPackage &&
             !posted.ongoing &&
+            !posted.redacted &&
             !posted.groupSummary &&
             posted.packageName !in excluded &&
             !(posted.title.isNullOrBlank() && posted.text.isNullOrBlank())
@@ -36,7 +42,7 @@ class NotificationMirror(private val ownPackage: String) {
     /** The packet for a posted or updated notification; null when there is nothing to tell. */
     fun posted(posted: PostedNotification, excluded: Set<String>): Packet? {
         if (!mirrors(posted, excluded)) {
-            // An update that turned it ongoing (a call answered), or an app excluded meanwhile.
+            // An update that turned it ongoing (a call answered) or hid its content, or an app excluded meanwhile.
             return removed(posted.key)
         }
         val packet = notificationPacket(posted, silent = false)
@@ -78,6 +84,18 @@ fun notificationPacket(posted: PostedNotification, silent: Boolean): Packet.Noti
         reply = posted.actions.any { it.takesText },
         silent = silent,
     )
+}
+
+/**
+ * True when one of [texts] is Android's [redactedMessage] ("Sensitive notification content
+ * hidden", in the phone's language). From Android 15 the system puts it in place of the text of
+ * notifications it judges sensitive (one-time codes) for listeners not allowed to see them; such a
+ * notification tells the computers nothing but the app's name. Null [redactedMessage]: the system
+ * has no such string, so nothing is redacted.
+ */
+fun isRedacted(redactedMessage: String?, vararg texts: CharSequence?): Boolean {
+    val message = redactedMessage?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    return texts.any { it?.toString()?.trim() == message }
 }
 
 /** At most [max] characters, never cutting a surrogate pair in half. */

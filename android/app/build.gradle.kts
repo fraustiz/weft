@@ -97,6 +97,20 @@ android {
         }
     }
 
+    /*
+     * GitHub and F-Droid let Weft see sensitive notifications through Wireless debugging (an adb
+     * client of its own, src/adb); Google Play gets a stub (src/play) and none of that code.
+     */
+    sourceSets {
+        for (flavor in listOf("github", "fdroid")) {
+            named(flavor) {
+                kotlin.directories.add("src/adb/kotlin")
+                res.directories.add("src/adb/res")
+            }
+            named("test" + flavor.replaceFirstChar { it.uppercase() }) { kotlin.directories.add("src/testAdb/kotlin") }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The notification that asks for the pairing code, over the system's pairing dialog, and its outcome. -->
+    <string name="channel_unlock">Sensitive content</string>
+    <string name="unlock_code_title">Enter the pairing code</string>
+    <string name="unlock_code_body">Type the 6-digit code shown under Pair device with pairing code.</string>
+    <string name="unlock_code_action">Enter code</string>
+    <string name="unlock_code_label">Pairing code</string>
+    <string name="unlock_done_title">Weft sees sensitive content</string>
+    <string name="unlock_failed_title">Sensitive content stays hidden</string>
+    <string name="unlock_wrong_code_title">Wrong code</string>
+</resources>

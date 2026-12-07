@@ -233,6 +233,34 @@
     <string name="apps_body">Notifications from an app turned off here stay on this phone.</string>
     <string name="apps_empty">Apps show up here once they post a notification.</string>
 
+    <!-- Sensitive notifications: Android 15 hides one-time codes and the like from Weft. -->
+    <string name="sensitive_title">Sensitive content</string>
+    <string name="sensitive_allowed">Weft sees it</string>
+    <string name="sensitive_hidden">Hidden by Android</string>
+    <string name="sensitive_not_needed">Nothing is hidden on this Android version</string>
+    <string name="sensitive_body">Android hides the text of some notifications from Weft, such as one-time codes. Weft does not send those to your computers.</string>
+    <string name="sensitive_play_body">Weft from Google Play cannot change this.</string>
+    <string name="sensitive_unlock_body">Weft can let itself see them, once, through Wireless debugging. The phone must be on Wi-Fi.</string>
+    <string name="sensitive_step_developer_off">1. Turn on Developer options: in About phone, tap Build number 7 times.</string>
+    <string name="sensitive_step_developer_on">1. Developer options are on.</string>
+    <string name="sensitive_step_pair">2. Open Wireless debugging, turn it on, then tap Pair device with pairing code.</string>
+    <string name="sensitive_step_code">3. Type the code it shows in Weft’s notification.</string>
+    <string name="sensitive_notifications_off">Weft asks for the code in a notification: allow Weft’s notifications first.</string>
+    <string name="action_open_about_phone">Open About phone</string>
+    <string name="action_open_wireless_debugging">Open Wireless debugging</string>
+    <string name="unlock_searching">Waiting for the Pair device with pairing code screen…</string>
+    <string name="unlock_waiting_code">Type the code in Weft’s notification.</string>
+    <string name="unlock_working">Unlocking…</string>
+    <string name="unlock_done_body">Done. Turn Wireless debugging off now: Weft no longer needs it.</string>
+    <string name="unlock_failed_no_wifi">Connect to Wi-Fi: Wireless debugging works only on Wi-Fi.</string>
+    <string name="unlock_failed_not_found">Pair device with pairing code was not opened in time. Try again.</string>
+    <string name="unlock_failed_debugging_off">Wireless debugging was turned off. Turn it on and try again.</string>
+    <string name="unlock_failed_no_code">No code was typed in time. Try again.</string>
+    <string name="unlock_failed_timeout">The phone stopped answering. Try again.</string>
+    <string name="unlock_failed_refused">Android refused the change on this phone.</string>
+    <string name="unlock_failed_error">Something went wrong. Try again.</string>
+    <string name="unlock_wrong_code">Wrong code. Check the code under Pair device with pairing code, and open it again if it closed.</string>
+
     <!-- Device details: what the other device tells, and its actions. -->
     <string name="device_battery">Battery</string>
     <string name="device_network">Network</string>

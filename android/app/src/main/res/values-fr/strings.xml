@@ -222,6 +222,34 @@
     <string name="apps_body">Les notifications d’une appli désactivée ici restent sur ce téléphone.</string>
     <string name="apps_empty">Les applis apparaissent ici dès qu’elles affichent une notification.</string>
 
+    <!-- Notifications sensibles : Android 15 cache à Weft les codes à usage unique, entre autres. -->
+    <string name="sensitive_title">Contenus sensibles</string>
+    <string name="sensitive_allowed">Weft les voit</string>
+    <string name="sensitive_hidden">Masqués par Android</string>
+    <string name="sensitive_not_needed">Rien n’est masqué sur cette version d’Android</string>
+    <string name="sensitive_body">Android masque à Weft le texte de certaines notifications, comme les codes à usage unique. Weft ne les envoie pas à vos ordinateurs.</string>
+    <string name="sensitive_play_body">Weft installé depuis Google Play ne peut pas changer cela.</string>
+    <string name="sensitive_unlock_body">Weft peut s’autoriser à les voir, une fois pour toutes, grâce au Débogage sans fil. Le téléphone doit être en Wi-Fi.</string>
+    <string name="sensitive_step_developer_off">1. Activez les Options pour les développeurs : dans À propos du téléphone, appuyez 7 fois sur Numéro de build.</string>
+    <string name="sensitive_step_developer_on">1. Les Options pour les développeurs sont activées.</string>
+    <string name="sensitive_step_pair">2. Ouvrez Débogage sans fil, activez-le, puis appuyez sur Associer l’appareil avec un code d’association.</string>
+    <string name="sensitive_step_code">3. Tapez le code affiché dans la notification de Weft.</string>
+    <string name="sensitive_notifications_off">Weft demande le code dans une notification : autorisez d’abord les notifications de Weft.</string>
+    <string name="action_open_about_phone">Ouvrir À propos du téléphone</string>
+    <string name="action_open_wireless_debugging">Ouvrir Débogage sans fil</string>
+    <string name="unlock_searching">En attente de l’écran Associer l’appareil avec un code d’association…</string>
+    <string name="unlock_waiting_code">Tapez le code dans la notification de Weft.</string>
+    <string name="unlock_working">Déblocage…</string>
+    <string name="unlock_done_body">C’est fait. Désactivez maintenant le Débogage sans fil : Weft n’en a plus besoin.</string>
+    <string name="unlock_failed_no_wifi">Connectez-vous au Wi-Fi : le Débogage sans fil ne fonctionne qu’en Wi-Fi.</string>
+    <string name="unlock_failed_not_found">Associer l’appareil avec un code d’association n’a pas été ouvert à temps. Réessayez.</string>
+    <string name="unlock_failed_debugging_off">Le Débogage sans fil a été désactivé. Activez-le et réessayez.</string>
+    <string name="unlock_failed_no_code">Aucun code n’a été tapé à temps. Réessayez.</string>
+    <string name="unlock_failed_timeout">Le téléphone ne répond plus. Réessayez.</string>
+    <string name="unlock_failed_refused">Android a refusé le changement sur ce téléphone.</string>
+    <string name="unlock_failed_error">Une erreur s’est produite. Réessayez.</string>
+    <string name="unlock_wrong_code">Code erroné. Vérifiez le code sous Associer l’appareil avec un code d’association, et rouvrez-le s’il s’est fermé.</string>
+
     <string name="device_battery">Batterie</string>
     <string name="device_network">Réseau</string>
     <string name="battery_level">%1$d %%</string>

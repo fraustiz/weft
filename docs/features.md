@@ -85,7 +85,7 @@ Delivery to an offline device (stored on the relay) is a later revision.
 | `call` | phone → others | `event` (`"ringing"`, `"talking"`, `"missed"`, `"ended"`), `number` (optional), `name` (contact name, optional) |
 | `call.mute` | computer → phone | — silences the ringer of the current incoming call |
 
-Phone rules: never sent for Weft's own notifications, for ongoing or group-summary notifications, or for apps the user excluded. Android 15 hides one-time codes from listeners; Weft does not work around it. `text` is at most 2000 characters. Icons are not sent in this revision.
+Phone rules: never sent for Weft's own notifications, for ongoing or group-summary notifications, or for apps the user excluded. Android 15 hides the content of sensitive notifications (one-time codes) from listeners, putting its "Sensitive notification content hidden" message in their text: such a notification is not sent either, and one that becomes hidden on update is removed. The GitHub and F-Droid builds can let Weft see them (Settings, Notifications, Sensitive content): Weft pairs with the phone's own adbd through Wireless debugging and runs `cmd appops set … RECEIVE_SENSITIVE_NOTIFICATIONS allow` once; the Google Play build only shows whether they are hidden. `text` is at most 2000 characters. Icons are not sent in this revision.
 
 Computer rules: shown as system notifications (toasts) titled "<app> · <device>", with the actions and an inline reply box when offered, and a "Dismiss on phone" action when `dismissable`. A `notification.removed` removes the toast. A `call` with `ringing` shows a toast with "Mute"; `missed` shows a toast that stays in the notification centre.
 

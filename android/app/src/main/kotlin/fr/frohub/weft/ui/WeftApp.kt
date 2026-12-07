@@ -22,7 +22,7 @@ import fr.frohub.weft.features.Packet
 /**
  * The app's screens: main, pairing, device details, settings and the notification apps. A
  * handful of screens with no deep links, so the current one is a saved string rather than a
- * navigation library: `main`, `pair`, `settings`, `apps`, `device:<id>`, and below a device
+ * navigation library: `main`, `pair`, `settings`, `apps`, `sensitive`, `device:<id>`, and below a device
  * `remote:<id>` and `presenter:<id>`.
  *
  * [onPaired] runs once a join succeeds, back on the main screen (the moment to ask for the
@@ -102,7 +102,7 @@ fun WeftApp(
     val goSettings = { route = Route.SETTINGS }
     BackHandler(enabled = route != Route.MAIN, onBack = {
         when {
-            route == Route.APPS -> goSettings()
+            route == Route.APPS || route == Route.SENSITIVE -> goSettings()
             route.startsWith(Route.REMOTE) -> route = Route.DEVICE + route.removePrefix(Route.REMOTE)
             route.startsWith(Route.PRESENTER) -> route = Route.DEVICE + route.removePrefix(Route.PRESENTER)
             else -> goMain()
@@ -139,6 +139,8 @@ fun WeftApp(
                 onAllowCallAccess = onAllowCallAccess,
                 excludedApps = excludedApps.size,
                 onExcludedApps = { route = Route.APPS },
+                sensitive = rememberSensitivePhone().access,
+                onSensitive = { route = Route.SENSITIVE },
                 onAllowSmsAccess = onAllowSmsAccess,
                 onAllowContactsAccess = onAllowContactsAccess,
                 onEnableKeyboard = onEnableKeyboard,
@@ -157,6 +159,7 @@ fun WeftApp(
                     onBack = goSettings,
                 )
             }
+            current == Route.SENSITIVE -> SensitiveRoute(onBack = goSettings)
             current.startsWith(Route.REMOTE) || current.startsWith(Route.PRESENTER) -> {
                 val remote = current.startsWith(Route.REMOTE)
                 val id = current.removePrefix(if (remote) Route.REMOTE else Route.PRESENTER)
@@ -263,6 +266,7 @@ private object Route {
     const val PAIR = "pair"
     const val SETTINGS = "settings"
     const val APPS = "apps"
+    const val SENSITIVE = "sensitive"
     const val DEVICE = "device:"
     const val REMOTE = "remote:"
     const val PRESENTER = "presenter:"
