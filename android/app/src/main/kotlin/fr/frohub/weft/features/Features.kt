@@ -2,6 +2,7 @@ package fr.frohub.weft.features
 
 import android.content.Context
 import android.os.storage.StorageManager
+import android.service.notification.NotificationListenerService
 import android.util.Log
 import fr.frohub.weft.R
 import fr.frohub.weft.SendResult
@@ -415,6 +416,16 @@ class Features(private val context: Context, private val core: WeftCore) : Packe
         listener = null
         refreshMedia()
         serial.trySend { mirror.clear() }
+    }
+
+    /**
+     * Main thread. Android reads whether a listener may see sensitive notifications when it binds
+     * it, so once the user has let Weft see them the listener is bound again.
+     */
+    fun rebindListener() {
+        val bound = listener ?: return
+        bound.requestUnbind()
+        NotificationListenerService.requestRebind(WeftNotificationListener.component(context))
     }
 
     fun onNotificationPosted(posted: PostedNotification) {

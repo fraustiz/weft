@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_unlock">Contenus sensibles</string>
+    <string name="unlock_code_title">Saisissez le code d’association</string>
+    <string name="unlock_code_body">Tapez le code à 6 chiffres affiché sous Associer l’appareil avec un code d’association.</string>
+    <string name="unlock_code_action">Saisir le code</string>
+    <string name="unlock_code_label">Code d’association</string>
+    <string name="unlock_done_title">Weft voit les contenus sensibles</string>
+    <string name="unlock_failed_title">Les contenus sensibles restent masqués</string>
+    <string name="unlock_wrong_code_title">Code erroné</string>
+</resources>

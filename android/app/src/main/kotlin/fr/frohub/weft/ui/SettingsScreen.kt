@@ -32,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import fr.frohub.weft.R
 import fr.frohub.weft.features.Feature
+import fr.frohub.weft.features.SensitiveAccess
 import kotlinx.coroutines.flow.first
 
 /**
@@ -40,7 +41,8 @@ import kotlinx.coroutines.flow.first
  * [onAllowNotificationAccess] notification access (Notifications, Media), [onAllowCallAccess]
  * the call permissions, [onAllowSmsAccess] the SMS permissions, [onAllowContactsAccess] the
  * contacts permission, [onEnableKeyboard] the Weft keyboard (Remote input). [onExcludedApps]
- * opens the list of apps whose notifications stay here. [mediaControls] is the switch under
+ * opens the list of apps whose notifications stay here; [onSensitive] the Sensitive content
+ * screen, whose row shows [sensitive]. [mediaControls] is the switch under
  * Media for the computers' media notifications, [onMediaControls] changes it. [updates] adds the Updates section at the
  * end; [scrollToUpdates] scrolls down to it once laid out, then [onScrolledToUpdates] runs.
  */
@@ -54,6 +56,8 @@ fun SettingsScreen(
     onAllowCallAccess: (() -> Unit)? = null,
     excludedApps: Int = 0,
     onExcludedApps: (() -> Unit)? = null,
+    sensitive: SensitiveAccess = SensitiveAccess.NOT_NEEDED,
+    onSensitive: (() -> Unit)? = null,
     onAllowSmsAccess: (() -> Unit)? = null,
     onAllowContactsAccess: (() -> Unit)? = null,
     onEnableKeyboard: (() -> Unit)? = null,
@@ -96,8 +100,9 @@ fun SettingsScreen(
                     }
                     Feature.NOTIFICATIONS -> if (onAllowNotificationAccess != null) {
                         PermissionNote(R.string.feature_notifications_permission, R.string.action_open_settings, onAllowNotificationAccess)
-                    } else if (onExcludedApps != null) {
-                        ExcludedAppsRow(excludedApps, onExcludedApps)
+                    } else {
+                        onExcludedApps?.let { ExcludedAppsRow(excludedApps, it) }
+                        onSensitive?.let { SensitiveRow(sensitive, it) }
                     }
                     Feature.MEDIA -> {
                         onAllowNotificationAccess?.let {
@@ -175,6 +180,24 @@ private fun ExcludedAppsRow(count: Int, onClick: () -> Unit) {
     )
 }
 
+/** Under Notifications: whether Android hides sensitive ones from Weft, opening the screen about it. */
+@Composable
+private fun SensitiveRow(access: SensitiveAccess, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.sensitive_title)) },
+        supportingContent = { Text(stringResource(access.label)) },
+        trailingContent = {
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .heightIn(min = 72.dp)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp)
+            .testTag(SENSITIVE_ROW),
+    )
+}
+
 /** Under Media: the computers' players in media notifications. */
 @Composable
 private fun MediaControlsRow(on: Boolean, onToggle: (Boolean) -> Unit) {
@@ -234,6 +257,7 @@ private val Feature.description: Int
 /** Test tags. */
 const val FEATURE_SWITCH_PREFIX = "feature_"
 const val EXCLUDED_APPS_ROW = "excluded_apps"
+const val SENSITIVE_ROW = "sensitive"
 const val MEDIA_CONTROLS_SWITCH = "media_controls"
 
 @Preview

@@ -293,6 +293,7 @@ class Notifier(private val context: Context) {
         // 1 is the service notification (WeftService.NOTIFICATION_ID).
         const val ID_RING = 2
         const val ID_UPDATE = 3
+        // 4 is letting Weft see sensitive notifications (adb/SensitiveUnlock.kt, GitHub and F-Droid).
         const val FIRST_MESSAGE_ID = 1000
         const val REQUEST_RING = 10
         const val REQUEST_OPEN = 11

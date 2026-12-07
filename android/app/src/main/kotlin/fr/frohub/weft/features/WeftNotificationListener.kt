@@ -23,7 +23,8 @@ import fr.frohub.weft.weft
  * on them for them: dismiss, an action, an inline reply. Bound by Android once the user lets Weft
  * read notifications in the system settings; the same permission gives the media sessions
  * ([MediaWatcher]). A notification whose content Android hides from listeners (one-time codes
- * from Android 15) is not sent at all.
+ * from Android 15) is not sent at all, unless the user let Weft see them (Settings, Sensitive
+ * content).
  */
 class WeftNotificationListener : NotificationListenerService() {
     private val labels = HashMap<String, String>()
